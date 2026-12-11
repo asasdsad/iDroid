@@ -187,6 +187,12 @@ final class Kernel {
                 // not ours, or gone
             }
         }
+        // What the scan cost, for a bug report: a phone's /proc is a thousand entries and this
+        // used to readlink at nearly every one (AGENTS.md: seconds), so the number says whether
+        // the uid check is doing what it is there for. Before the wait below, which is the GPU
+        // host's time, not the scan's.
+        Log.i(TAG, "killAll: " + entries.length + " entries, " + mine + " ours, "
+                + (android.os.SystemClock.uptimeMillis() - began) + " ms");
         for (int pid : hosts) {
             try {
                 Os.kill(pid, android.system.OsConstants.SIGTERM);
@@ -206,11 +212,6 @@ final class Kernel {
             }
             if (new File("/proc/" + pid).exists()) android.os.Process.killProcess(pid);
         }
-        // What the scan cost, for a bug report: a phone's /proc is a thousand entries and this
-        // used to readlink at nearly every one (AGENTS.md: seconds), so the number says whether
-        // the uid check is doing what it is there for.
-        Log.i(TAG, "killAll: " + entries.length + " entries, " + mine + " ours, "
-                + (android.os.SystemClock.uptimeMillis() - began) + " ms");
     }
 
     /**
