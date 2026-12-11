@@ -150,6 +150,7 @@ final class Kernel {
         File[] entries = new File("/proc").listFiles();
         if (entries == null) return;
         int self = android.os.Process.myPid();
+        int uid = android.os.Process.myUid();
         java.util.List<Integer> hosts = new java.util.ArrayList<>();
         for (File e : entries) {
             int pid;
@@ -159,6 +160,16 @@ final class Kernel {
                 continue;
             }
             if (pid == self) continue;
+            // A phone's /proc holds a thousand entries and most are other apps' processes: their
+            // exe cannot be read (EACCES), so a readlink at each is a refused permission check,
+            // and on a phone that is most of what this scan costs (AGENTS.md: seconds). The
+            // owner of the directory is the process's uid: one stat, which never looks at the
+            // exe, tells whose it is, and only this app's - ikernel's, the GPU host's - go on.
+            try {
+                if (Os.stat(e.getPath()).st_uid != uid) continue;
+            } catch (ErrnoException x) {
+                continue;
+            }
             try {
                 String exe = Os.readlink("/proc/" + pid + "/exe");
                 if (exe.endsWith("/libikernel.so")) {
