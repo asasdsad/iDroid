@@ -311,6 +311,7 @@ struct Client {
   uint64_t creating_queue = 0;
   uint64_t wakes = 0;
   std::condition_variable wakes_changed;  // guarded by Host::lock_: wakes, closed, or calls == 0
+  int waiting = 0;  // its calls in WaitCompletions, for the service thread's look (Host::lock_)
   // A second's command buffers, for the log: how many completed, and the GPU's time for them.
   uint64_t gpu_buffers = 0, gpu_ns = 0, gpu_longest_ns = 0, gpu_first_ns = 0, gpu_last_ns = 0;
   std::map<uint64_t, std::pair<uint64_t, uint64_t>> calls_noted;  // op << 32 | selector -> count, microseconds
@@ -781,10 +782,21 @@ class Host {
   void service_loop() {
     const uint64_t data = RGFX_CONTROL_RING_DATA_SIZE;
     uint64_t serviced = 0;
+    bool waiting = false;
+    {
+      std::lock_guard<std::mutex> hold(lock_);
+      for (auto& [id, c] : clients_) waiting |= c->waiting > 0;
+    }
     for (;;) {
       {
         std::unique_lock<std::mutex> hold(irq_lock_);
-        irq_changed_.wait(hold, [&] { return raised_ != serviced; });
+        // A completion moves its queue's producer here without an interrupt of its own (the
+        // library raises for a doorbell): a process waiting for one would hear of it at the
+        // next submit, a frame late. While one waits, the look repeats a millisecond apart.
+        if (waiting)
+          irq_changed_.wait_for(hold, std::chrono::milliseconds(1), [&] { return raised_ != serviced; });
+        else
+          irq_changed_.wait(hold, [&] { return raised_ != serviced; });
         serviced = raised_;
       }
       for (;;) {
@@ -827,7 +839,9 @@ class Host {
       take_display_ring();
       std::lock_guard<std::mutex> hold(lock_);
       bool completed = false;
+      waiting = false;
       for (auto& [id, c] : clients_) {
+        waiting |= c->waiting > 0;
         bool client_woke = false;
         for (Queue& q : c->queues) {
           volatile uint8_t* complete = region_ + q.create.complete_offset;
@@ -1658,6 +1672,13 @@ class Host {
       case kRgfxAccelMethodWaitCompletions: {
         if ((n_in != 1 && n_in != 2) || n_out != 1) return kIOReturnBadArgument;
         std::unique_lock<std::mutex> hold(lock_);
+        // Told to the service thread: a queue's producer can move without a raised interrupt,
+        // and while a process waits for a completion the service looks again on its own.
+        struct Waiting {
+          int& n;
+          explicit Waiting(int& v) : n(v) { ++n; }
+          ~Waiting() { --n; }
+        } waiting{c.waiting};
         constexpr auto kPeerCheck = std::chrono::milliseconds(200);
         auto next_check = std::chrono::steady_clock::now() + kPeerCheck;
         while (c.wakes == in[0] && !c.closed) {
