@@ -183,8 +183,8 @@ func repruneOldRoot(t *testing.T, stamp string) {
 		t.Fatal(err)
 	}
 	job, ok := doc["LaunchDaemons"].(map[string]any)[chronodKey].(map[string]any)
-	if !ok || job["RunAtLoad"] != nil || job["MachServices"] == nil {
-		t.Errorf("chronod job = %#v, want on demand", job)
+	if !ok || job["RunAtLoad"] != true || job["MachServices"] == nil {
+		t.Errorf("chronod job = %#v, want its RunAtLoad kept and its Mach service", job)
 	}
 	if doc["LaunchDaemons"].(map[string]any)[installerJobKey] == nil {
 		t.Error("installer job missing")

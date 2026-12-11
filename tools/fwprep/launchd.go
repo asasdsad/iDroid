@@ -262,7 +262,8 @@ var launchdDisabledLabels = []string{
 //	for as long as iOS runs.
 //	com.apple.chronod: WidgetKit's timelines. Without it no widget has an entry to draw, and
 //	the Home Screen's and Today View's widgets stay blank (the GPU is not the cause: SwiftUI's
-//	RenderBox draws them on the CPU, RB_DISABLE_GPU=1). Started on demand only (no RunAtLoad).
+//	RenderBox draws them on the CPU, RB_DISABLE_GPU=1). It keeps its eager RunAtLoad: see
+//	launchdEagerLabels.
 //	com.apple.locationd: CoreMotion's daemon. It serves apps' device motion (from the
 //	device motion HID service) and tells backboardd's orientation manager which way up the
 //	phone is held (from the device orientation one): without it the screen never turns with
@@ -284,6 +285,21 @@ var launchdReenabledLabels = []string{
 // costs some boot time where PosterBoard starts them. The auto-removable proxy apps stay aside
 // (data.go).
 var launchdDisabledAppExtensions = []string{}
+
+// Daemons that keep their eager RunAtLoad through the prune. A client that asks for a Mach
+// service launchd only starts on demand gets an answer only if launchd can start it then;
+// the ones here are asked for before anything else is running that could.
+//
+//	com.apple.chronod: CHSIntentReference, which every Control widget builds while SpringBoard
+//	asks for its first entry (WidgetKit/ControlAction.swift:58). With chronod on demand, the
+//	initializer returns nil with no error to carry - "Can't create CHSIntentReference from
+//	StartTimerControlIntent: nilError" - and the widget traps at the same pc as the others:
+//	CalculatorWidget, BarcodeScannerWidgetExtension, WorldClockWidget and
+//	LauncherControlExtension, three rounds of four, and the Home Screen never gets an entry
+//	(issue #342, a Xiaomi 15 and a Galaxy S23 Ultra with the same twelve traps).
+var launchdEagerLabels = map[string]bool{
+	"com.apple.chronod": true,
+}
 
 // Core system daemons whose launchd.plist definitions stay completely untouched (eager
 // RunAtLoad/KeepAlive/LaunchEvents preserved). Includes hardware-adjacent daemons whose
@@ -458,7 +474,7 @@ func pruneLaunchdDocFor(doc map[string]any, watch bool) {
 				continue
 			}
 			label, _ := job["Label"].(string)
-			if launchdCoreKeepLabels[label] || (watch && watchKeepLabels[label]) {
+			if launchdCoreKeepLabels[label] || launchdEagerLabels[label] || (watch && watchKeepLabels[label]) {
 				continue
 			}
 			if disabled[label] {
