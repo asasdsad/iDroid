@@ -106,6 +106,7 @@ final class PanelView extends SurfaceView implements SurfaceHolder.Callback, Pan
     private boolean waking;            // main thread: the touch under way is the side button
     private volatile String status = "", statusDetail = "";  // none for an ordinary boot
     private volatile boolean failed;  // the boot ended: the word and its reason are the screen
+    private boolean layerWasOn;  // the panel's own state, to be given back when the failure goes
     private final Object drawLock = new Object();  // one drawing at a time: the link's thread, the main one, a boot's
     private PanelLink link;
 
@@ -141,17 +142,28 @@ final class PanelView extends SurfaceView implements SurfaceHolder.Callback, Pan
 
     /** The boot ended before the Home Screen: the reason takes the screen, frames or not. */
     void showFailure(String line, String detail) {
-        status = line;
-        statusDetail = detail;
-        failed = true;
+        synchronized (drawLock) {
+            status = line;
+            statusDetail = detail;
+            if (!failed) {
+                failed = true;
+                layerWasOn = panelOn;
+                panelOn = false;  // the GPU's own layer goes: the reason is what there is to see
+            }
+        }
+        placeLayer();  // the layer settles before the reason is drawn under it
         draw();
     }
 
     /** A new boot: the failure the last one ended with goes. */
     void clearFailure() {
-        failed = false;
-        status = "";
-        statusDetail = "";
+        synchronized (drawLock) {
+            if (failed) panelOn = layerWasOn;
+            failed = false;
+            status = "";
+            statusDetail = "";
+        }
+        placeLayer();
         draw();
     }
 
