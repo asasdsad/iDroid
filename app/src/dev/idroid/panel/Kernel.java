@@ -22,6 +22,7 @@ final class Kernel {
     private static final String TAG = "iDroid";
     private static final long PANEL_GONE_MS = 5000;  // for a killed system's panel link to close
     private static Process process;  // the first ikernel process (launchd), if this app process started it
+    private static volatile int generation;  // one more for each boot, to tell a watcher its boot is gone
 
     enum State { NO_FIRMWARE, RUNNING, FAILED }
 
@@ -43,6 +44,7 @@ final class Kernel {
         if (process != null && process.isAlive()) return State.RUNNING;
         if (panelAnswers()) return State.RUNNING;
         killAll();  // what is left of a boot that no longer serves the panel
+        ++generation;  // a watcher of the last boot's end belongs to that one, not this
         File home = home(c);
         HomeReady.forget(c);  // the new system says again when its Home Screen is up
         String ikernel = c.getApplicationInfo().nativeLibraryDir + "/libikernel.so";
@@ -92,6 +94,11 @@ final class Kernel {
      */
     static boolean started() {
         return process != null;
+    }
+
+    /** The boot this is: a watcher reports only while its own is still the latest. */
+    static int generation() {
+        return generation;
     }
 
     /**

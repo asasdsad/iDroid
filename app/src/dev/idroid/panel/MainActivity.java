@@ -264,7 +264,7 @@ public final class MainActivity extends Activity {
             else if (first)
                 panel.setStatus(app.getString(R.string.status_first_boot), app.getString(R.string.status_first_boot_detail));
             else if (Kernel.started())
-                panel.setStatus("", "");  // a new system: the failure the last boot ended with is not its own
+                panel.clearFailure();  // a new system: the failure the last boot ended with is not its own
             if (state == Kernel.State.RUNNING && Kernel.started()) watchBoot(app);
         }, "boot").start();
         link.start();
@@ -288,12 +288,14 @@ public final class MainActivity extends Activity {
      */
     private void watchBoot(android.content.Context app) {
         if (bootWatch != null && bootWatch.isAlive()) return;
+        final int boot = Kernel.generation();  // this boot's: another one's end is not this one's
         bootWatch = new Thread(() -> {
             for (int i = 0; i < 150; i++) {
                 android.os.SystemClock.sleep(2000);
                 if (!Kernel.ended()) continue;
+                if (Kernel.generation() != boot) return;  // a later boot took over
                 String why = Kernel.why(app);
-                panel.setStatus(Device.current(app).words(app.getString(R.string.status_failed)).toString(),
+                panel.showFailure(Device.current(app).words(app.getString(R.string.status_failed)).toString(),
                         why != null ? why : app.getString(R.string.status_failed_detail));
                 return;
             }
