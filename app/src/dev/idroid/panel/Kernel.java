@@ -87,6 +87,51 @@ final class Kernel {
     }
 
     /**
+     * Whether the system now running is the one this app process started: boot did not find
+     * one already (another app process's, which outlives this one's watching).
+     */
+    static boolean started() {
+        return process != null;
+    }
+
+    /**
+     * Whether the system this app process started has ended: its first process, the one that
+     * runs launchd. False while it runs, and when this process did not start it (a system
+     * booted earlier, by another app process, still runs: boot found its panel).
+     */
+    static boolean ended() {
+        return process != null && !process.isAlive();
+    }
+
+    /**
+     * The last word the log has on why a boot ended: the guest process that trapped or was
+     * signalled (ikernel writes "guest breakpoint", or launchd "exits, status"), a panic, an
+     * abort. Null when the end of the log says nothing of the kind. Only the end: a boot that
+     * fails writes the reason last, and the log of a long run is large (64 KiB read).
+     */
+    static String why(Context c) {
+        File log = new File(home(c), "ikernel.log");
+        final int tail = 64 * 1024;
+        try (java.io.RandomAccessFile f = new java.io.RandomAccessFile(log, "r")) {
+            long from = Math.max(0, f.length() - tail);
+            f.seek(from);
+            byte[] b = new byte[(int) (f.length() - from)];
+            f.readFully(b);
+            String[] lines = new String(b, java.nio.charset.StandardCharsets.UTF_8).split("\n");
+            for (int i = lines.length - 1; i >= 0; i--) {
+                String line = lines[i].trim();
+                if (line.isEmpty()) continue;
+                if (line.contains("guest breakpoint") || line.contains("exits, status")
+                        || line.contains("panic") || line.contains("abort"))
+                    return line.length() > 200 ? line.substring(0, 200) : line;
+            }
+        } catch (IOException e) {
+            Log.w(TAG, "cannot read the end of " + log, e);
+        }
+        return null;
+    }
+
+    /**
      * For debugging, two files beside the root, absent normally, one argument per line:
      * ikernel.args, options for ikernel (tracing and the like), and ikernel.run, a guest
      * program and its arguments to run instead of launchd (a test, in the app's sandbox).

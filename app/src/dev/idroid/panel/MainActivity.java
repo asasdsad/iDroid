@@ -35,6 +35,7 @@ public final class MainActivity extends Activity {
     private PanelView panel;
     private HomeReady homeReady;
     private boolean watch;
+    private Thread bootWatch;  // the boot's end, if this app process started it (watchBoot)
 
     /** The watch's case around its panel, with the Digital Crown and the side button (WatchCase). */
     private android.view.View withWatchCase(PanelView panel) {
@@ -262,6 +263,7 @@ public final class MainActivity extends Activity {
                         app.getString(R.string.status_failed_detail));
             else if (first)
                 panel.setStatus(app.getString(R.string.status_first_boot), app.getString(R.string.status_first_boot_detail));
+            if (state == Kernel.State.RUNNING && Kernel.started()) watchBoot(app);
         }, "boot").start();
         link.start();
         sound = new AudioLink();
@@ -272,6 +274,29 @@ public final class MainActivity extends Activity {
         volume.start();
         audio.registerAudioDeviceCallback(deviceCallback, volumeHandler);
         volumeHandler.postDelayed(volumePoll, 1000);
+    }
+
+    /**
+     * A boot that ends after it started: ikernel is up, then its first process, launchd, exits
+     * (a guest process trapped, a daemon crash-looped until the system gave up) and the panel
+     * never answers. The panel used to keep the boot screen, and the reason stayed in
+     * files/ikernel.log, where only adb found it. This watches the system this app process
+     * started for five minutes and, when it ends, says so with the log's last word on it
+     * (Kernel.why: the guest process and its signal, launchd's status).
+     */
+    private void watchBoot(android.content.Context app) {
+        if (bootWatch != null && bootWatch.isAlive()) return;
+        bootWatch = new Thread(() -> {
+            for (int i = 0; i < 150; i++) {
+                android.os.SystemClock.sleep(2000);
+                if (!Kernel.ended()) continue;
+                String why = Kernel.why(app);
+                panel.setStatus(Device.current(app).words(app.getString(R.string.status_failed)).toString(),
+                        why != null ? why : app.getString(R.string.status_failed_detail));
+                return;
+            }
+        }, "boot-watch");
+        bootWatch.start();
     }
 
     private final android.os.Handler volumeHandler = new android.os.Handler(android.os.Looper.getMainLooper());
