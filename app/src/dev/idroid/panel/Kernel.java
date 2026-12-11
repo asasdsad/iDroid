@@ -100,7 +100,8 @@ final class Kernel {
      * booted earlier, by another app process, still runs: boot found its panel).
      */
     static boolean ended() {
-        return process != null && !process.isAlive();
+        Process p = process;  // one read: a device switch clears the field meanwhile
+        return p != null && !p.isAlive();
     }
 
     /**
@@ -118,17 +119,29 @@ final class Kernel {
             byte[] b = new byte[(int) (f.length() - from)];
             f.readFully(b);
             String[] lines = new String(b, java.nio.charset.StandardCharsets.UTF_8).split("\n");
+            String recent = null;
             for (int i = lines.length - 1; i >= 0; i--) {
                 String line = lines[i].trim();
                 if (line.isEmpty()) continue;
-                if (line.contains("guest breakpoint") || line.contains("exits, status")
-                        || line.contains("panic") || line.contains("abort"))
-                    return line.length() > 200 ? line.substring(0, 200) : line;
+                if (!(line.contains("guest breakpoint") || line.contains("exits, status")
+                        || line.contains("panic") || line.contains("abort")))
+                    continue;
+                // The system's own end is launchd's: a daemon that aborted and was started again
+                // before it says nothing of why this boot stopped.
+                if (line.contains("launchd") || line.contains("pid 1 "))
+                    return shorten(line);
+                if (recent == null) recent = line;
             }
+            // Nothing of launchd's: the last failure in the log, and said to be just that.
+            return recent == null ? null : shorten("last log: " + recent);
         } catch (IOException e) {
             Log.w(TAG, "cannot read the end of " + log, e);
         }
         return null;
+    }
+
+    private static String shorten(String line) {
+        return line.length() > 200 ? line.substring(0, 200) : line;
     }
 
     /**

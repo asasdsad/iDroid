@@ -378,7 +378,22 @@ final class PanelView extends SurfaceView implements SurfaceHolder.Callback, Pan
             textPaint.setTextSize(screen.width() * 0.045f);
             c.drawText(status, screen.centerX(), y, textPaint);
             textPaint.setTextSize(screen.width() * 0.03f);
-            c.drawText(statusDetail, screen.centerX(), y + screen.width() * 0.07f, textPaint);
+            // The detail is a line of the log: a boot's failure can be longer than the panel is
+            // wide, and its start - the process and its signal - is what is looked for. Two
+            // lines, the second cut short, rather than one that loses both ends.
+            float room = screen.width() * 0.92f;
+            android.text.TextPaint line = new android.text.TextPaint(textPaint);
+            line.setTextAlign(Paint.Align.LEFT);
+            android.text.StaticLayout detail = android.text.StaticLayout.Builder
+                    .obtain(statusDetail, 0, statusDetail.length(), line, (int) room)
+                    .setAlignment(android.text.Layout.Alignment.ALIGN_CENTER)
+                    .setMaxLines(2)
+                    .setEllipsize(android.text.TextUtils.TruncateAt.END)
+                    .build();
+            c.save();
+            c.translate(screen.centerX() - room / 2, y + screen.width() * 0.07f - line.getTextSize());
+            detail.draw(c);
+            c.restore();
         }
         c.restoreToCount(saved);
     }
