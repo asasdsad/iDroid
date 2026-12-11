@@ -105,8 +105,7 @@ final class PanelView extends SurfaceView implements SurfaceHolder.Callback, Pan
     private final int[] pointerOfFinger = new int[MAX_FINGERS];
     private boolean waking;            // main thread: the touch under way is the side button
     private volatile String status = "", statusDetail = "";  // none for an ordinary boot
-    private volatile boolean failed;  // the boot ended: the word and its reason are the screen
-    private boolean layerWasOn;  // the panel's own state, to be given back when the failure goes
+    private volatile boolean failed;  // the boot ended: the word and its reason are the screen, and the layer is hidden
     private final Object drawLock = new Object();  // one drawing at a time: the link's thread, the main one, a boot's
     private PanelLink link;
 
@@ -142,28 +141,17 @@ final class PanelView extends SurfaceView implements SurfaceHolder.Callback, Pan
 
     /** The boot ended before the Home Screen: the reason takes the screen, frames or not. */
     void showFailure(String line, String detail) {
-        synchronized (drawLock) {
-            status = line;
-            statusDetail = detail;
-            if (!failed) {
-                failed = true;
-                layerWasOn = panelOn;
-                panelOn = false;  // the GPU's own layer goes: the reason is what there is to see
-            }
-        }
-        placeLayer();  // the layer settles before the reason is drawn under it
+        status = line;
+        statusDetail = detail;
+        failed = true;  // the layer stays the guest's: failed hides it in draw and placeLayer
         draw();
     }
 
     /** A new boot: the failure the last one ended with goes. */
     void clearFailure() {
-        synchronized (drawLock) {
-            if (failed) panelOn = layerWasOn;
-            failed = false;
-            status = "";
-            statusDetail = "";
-        }
-        placeLayer();
+        failed = false;
+        status = "";
+        statusDetail = "";
         draw();
     }
 
@@ -304,7 +292,9 @@ final class PanelView extends SurfaceView implements SurfaceHolder.Callback, Pan
             h = Math.round(screen.height());
             alpha = shown(SystemClock.uptimeMillis());
         }
-        DisplayLink.alpha(this, alpha);
+        // A failure keeps the layer hidden here too: a relayout or a power update must not
+        // bring it back over the reason.
+        DisplayLink.alpha(this, failed ? 0 : alpha);
         DisplayLink.panel(this, l, t, w, h, panelOn);
     }
 
@@ -338,7 +328,9 @@ final class PanelView extends SurfaceView implements SurfaceHolder.Callback, Pan
                 }
                 alpha = shown(SystemClock.uptimeMillis());
             }
-            DisplayLink.alpha(this, alpha);
+            // A failure shows nothing of the GPU's own layer, whatever the link says it has
+            // ready: the reason is the screen.
+            DisplayLink.alpha(this, failed ? 0 : alpha);
             refreshGestureExclusion();
         }
     }

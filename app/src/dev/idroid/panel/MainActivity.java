@@ -36,6 +36,7 @@ public final class MainActivity extends Activity {
     private HomeReady homeReady;
     private boolean watch;
     private Thread bootWatch;  // the boot's end, if this app process started it (watchBoot)
+    private int bootWatched = -1;  // the boot that watcher belongs to: a new boot gets its own
 
     /** The watch's case around its panel, with the Digital Crown and the side button (WatchCase). */
     private android.view.View withWatchCase(PanelView panel) {
@@ -289,8 +290,11 @@ public final class MainActivity extends Activity {
      * (Kernel.why: the guest process and its signal, launchd's status).
      */
     private void watchBoot(android.content.Context app) {
-        if (bootWatch != null && bootWatch.isAlive()) return;
         final int boot = Kernel.generation();  // this boot's: another one's end is not this one's
+        // A watcher of an earlier boot may still be alive (its report is dropped by Kernel.report):
+        // that is not a reason to leave this boot unwatched.
+        if (bootWatch != null && bootWatch.isAlive() && bootWatched == boot) return;
+        bootWatched = boot;
         bootWatch = new Thread(() -> {
             for (int i = 0; i < 150; i++) {
                 android.os.SystemClock.sleep(2000);
