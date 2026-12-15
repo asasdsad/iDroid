@@ -219,7 +219,7 @@ final class Ui {
     /** HyperOS-style home row with a rounded colour icon. */
     TextView leadingRow(LinearLayout group, int iconRes, int color,
                         String title, String detail, String value, View.OnClickListener click) {
-        if (group.getChildCount() > 0) separator(group, dp(72));
+        if (group.getChildCount() > 0) separator(group, dp(63));
 
         LinearLayout trailing = new LinearLayout(a);
         trailing.setGravity(Gravity.CENTER_VERTICAL);
@@ -236,15 +236,14 @@ final class Ui {
         leading.setImageResource(iconRes);
         leading.setColorFilter(Color.WHITE);
         leading.setScaleType(ImageView.ScaleType.CENTER_INSIDE);
-        leading.setPadding(dp(10), dp(10), dp(10), dp(10));
-        GradientDrawable bg = new GradientDrawable(GradientDrawable.Orientation.TL_BR,
-                new int[]{tint(color, 0.18f), shade(color, 0.03f)});
+        leading.setPadding(0, 0, 0, 0);
+        GradientDrawable bg = new GradientDrawable();
         bg.setShape(GradientDrawable.RECTANGLE);
-        bg.setCornerRadius(dp(13));
-        bg.setStroke(dp(1), 0x1FFFFFFF);
+        bg.setCornerRadius(dp(11));
+        bg.setColor(color);
         leading.setBackground(bg);
-        LinearLayout.LayoutParams iconParams = new LinearLayout.LayoutParams(dp(42), dp(42));
-        iconParams.rightMargin = dp(14);
+        LinearLayout.LayoutParams iconParams = new LinearLayout.LayoutParams(dp(35), dp(35));
+        iconParams.rightMargin = dp(12);
         row.addView(leading, 0, iconParams);
         group.addView(row);
         return detail != null

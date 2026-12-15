@@ -250,7 +250,7 @@ public final class SettingsActivity extends Activity {
             case TEXT:
                 return Page.LICENSES;
             case LICENSES:
-                return Page.SUPPORT;
+                return Page.ABOUT;
             case MAC_DESKTOP:
                 return Page.VM;
             default:
@@ -340,31 +340,31 @@ public final class SettingsActivity extends Activity {
         buildSearchIndex();
 
         LinearLayout connected = group(null);
-        homeRow(connected, R.drawable.ic_ui_home_display, 0xFF0A84FF,
+        homeRow(connected, R.drawable.ic_ui_home_display, 0xFF5E5CE6,
                 getString(R.string.settings_category_display), themeModeLabel(), Page.DISPLAY,
                 "display brightness theme dark light refresh gpu screen 显示 亮度 主题 深色 浅色 刷新率 屏幕 显卡");
-        homeRow(connected, R.drawable.ic_ui_home_vm, 0xFFBF5AF2,
+        homeRow(connected, R.drawable.ic_ui_home_vm, 0xFFAF52DE,
                 getString(R.string.settings_category_vm), null, Page.VM,
-                "virtual machine startup safe delete pip navigation 虚拟机 启动 安全 删除 画中画 导航栏");
+                "virtual machine startup safe delete pip navigation shutdown all 虚拟机 启动 安全 删除 画中画 导航栏 关闭所有实例");
         if (appsAvailable()) {
-            homeRow(connected, R.drawable.ic_ui_home_apps, 0xFF30D158,
+            homeRow(connected, R.drawable.ic_ui_home_apps, 0xFF34C759,
                     getString(R.string.settings_category_apps), null, Page.APPS,
                     "apps files ipa install history quick button 应用 文件 安装 历史 快捷按钮");
         }
         if (connectionAvailable()) {
-            homeRow(connected, R.drawable.ic_ui_home_connection, 0xFF0A84FF,
+            homeRow(connected, R.drawable.ic_ui_home_connection, 0xFF168CFF,
                     getString(R.string.settings_category_connection), null, Page.CONNECTION,
                     "network lan camera clipboard microphone privacy 网络 局域网 相机 剪贴板 麦克风 隐私");
         }
 
         LinearLayout system = group(null);
-        homeRow(system, R.drawable.ic_ui_home_update, 0xFFFF9F0A,
+        homeRow(system, R.drawable.ic_ui_home_update, 0xFFFF9500,
                 getString(R.string.settings_update), null, Page.UPDATES,
                 "update beta version release 检查更新 测试版 版本 升级");
-        homeRow(system, R.drawable.ic_ui_home_diagnostics, 0xFF64D2FF,
+        homeRow(system, R.drawable.ic_ui_home_diagnostics, 0xFF18A9C7,
                 getString(R.string.settings_category_support), null, Page.SUPPORT,
-                "diagnostics logs feedback crash shutdown 诊断 日志 反馈 崩溃 关机");
-        homeRow(system, R.drawable.ic_ui_info, ui.textSecondary,
+                "diagnostics logs feedback crash 诊断 日志 反馈 崩溃");
+        homeRow(system, R.drawable.ic_ui_home_about, 0xFF8E8E93,
                 getString(R.string.settings_about), null, Page.ABOUT,
                 "about version licenses 关于 版本 许可证");
 
@@ -510,9 +510,9 @@ public final class SettingsActivity extends Activity {
             case UPDATES: res = R.string.settings_update; break;
             case APPS: res = R.string.settings_category_apps; break;
             case CONNECTION: res = R.string.settings_category_connection; break;
-            case SUPPORT:
-            case LICENSES: res = R.string.settings_category_support; break;
-            case ABOUT: res = R.string.settings_about; break;
+            case SUPPORT: res = R.string.settings_category_support; break;
+            case ABOUT:
+            case LICENSES: res = R.string.settings_about; break;
             default: res = R.string.settings_category_display; break;
         }
         return getString(res);
@@ -529,45 +529,46 @@ public final class SettingsActivity extends Activity {
         Device current = Device.current(this);
         boolean ios = current.ios();
         boolean phone = current == Device.PHONE;
-        int blue = 0xFF0A84FF;
-        int purple = 0xFFBF5AF2;
-        int green = 0xFF30D158;
-        int cyan = 0xFF64D2FF;
-        int orange = 0xFFFF9F0A;
-        int grey = ui.textSecondary;
+        int indigo = 0xFF5E5CE6;
+        int blue = 0xFF168CFF;
+        int purple = 0xFFAF52DE;
+        int green = 0xFF34C759;
+        int cyan = 0xFF18A9C7;
+        int orange = 0xFFFF9500;
+        int grey = 0xFF8E8E93;
 
         indexSetting(searchIndex, R.string.settings_theme,
                 "theme dark light system appearance 主题 深色 浅色 跟随系统 外观", Page.DISPLAY,
-                R.drawable.ic_ui_home_display, blue);
+                R.drawable.ic_ui_home_display, indigo);
         indexSetting(searchIndex, R.string.panel_brightness_follow,
                 "brightness auto screen 亮度 自动亮度 屏幕", Page.DISPLAY,
-                R.drawable.ic_ui_home_display, blue);
+                R.drawable.ic_ui_home_display, indigo);
         if (phone) {
             indexSetting(searchIndex, R.string.phone_zoom,
                     "zoom points display size resolution 缩放 显示大小 分辨率", Page.DISPLAY,
-                    R.drawable.ic_ui_home_display, blue);
+                    R.drawable.ic_ui_home_display, indigo);
             indexSetting(searchIndex, R.string.phone_quality,
                     "quality render scale resolution 画质 渲染 分辨率", Page.DISPLAY,
-                    R.drawable.ic_ui_home_display, blue);
+                    R.drawable.ic_ui_home_display, indigo);
             indexSetting(searchIndex, R.string.phone_pixel_perfect,
                     "pixel perfect alignment 像素 精确 对齐", Page.DISPLAY,
-                    R.drawable.ic_ui_home_display, blue);
+                    R.drawable.ic_ui_home_display, indigo);
         }
         indexSetting(searchIndex, R.string.settings_refresh,
                 "refresh hz 120hz pro motion 刷新率 高刷 卡顿", Page.DISPLAY,
-                R.drawable.ic_ui_home_display, blue);
+                R.drawable.ic_ui_home_display, indigo);
         if (Gpu.carriesTurnip(this)) {
             indexSetting(searchIndex, R.string.settings_gpu_driver,
                     "gpu driver vulkan turnip adreno 显卡 驱动 骁龙", Page.DISPLAY,
-                    R.drawable.ic_ui_home_display, blue);
+                    R.drawable.ic_ui_home_display, indigo);
             indexSetting(searchIndex, R.string.settings_turnip_mode,
                     "turnip vulkan gpu renderer 显卡 渲染", Page.DISPLAY,
-                    R.drawable.ic_ui_home_display, blue);
+                    R.drawable.ic_ui_home_display, indigo);
         }
         if (current == Device.MAC) {
             indexSetting(searchIndex, R.string.settings_mac_touch,
                     "trackpad touch input mac 触控板 触屏 鼠标", Page.DISPLAY,
-                    R.drawable.ic_ui_home_display, blue);
+                    R.drawable.ic_ui_home_display, indigo);
         }
 
         indexSetting(searchIndex, R.string.settings_device,
@@ -683,13 +684,13 @@ public final class SettingsActivity extends Activity {
         }
         indexSetting(searchIndex, R.string.settings_licenses,
                 "licenses open source 许可证 开源", Page.LICENSES,
-                R.drawable.ic_ui_home_diagnostics, cyan);
+                R.drawable.ic_ui_info, grey);
         indexSetting(searchIndex, R.string.settings_shutdown_all,
-                "shutdown kill stop all 关机 停止 结束进程", Page.SUPPORT,
-                R.drawable.ic_ui_home_diagnostics, cyan);
+                "shutdown kill stop all 关机 停止 结束进程", Page.VM,
+                R.drawable.ic_ui_home_vm, purple);
         indexSetting(searchIndex, R.string.settings_about,
                 "about source version 关于 源码 版本", Page.ABOUT,
-                R.drawable.ic_ui_info, grey);
+                R.drawable.ic_ui_home_about, grey);
     }
 
     private static final class SearchEntry {
@@ -726,6 +727,9 @@ public final class SettingsActivity extends Activity {
     private void vmPage() {
         title.setText(R.string.settings_category_vm);
         deviceWindowSections();
+        LinearLayout power = group(null);
+        row(power, getString(R.string.settings_shutdown_all), getString(R.string.settings_shutdown_all_detail),
+                v -> confirmShutdownAll());
     }
 
     private void displayPage() {
@@ -948,12 +952,6 @@ public final class SettingsActivity extends Activity {
         row(g, getString(R.string.exit_title), getString(R.string.exit_detail), v -> ExitReport.preview(this));
         if (Device.current(this).ios())
             row(g, getString(R.string.crashes_title), getString(R.string.crashes_detail), v -> showCrashes());
-        g = group(null);
-        row(g, getString(R.string.settings_about), null, v -> go(Page.ABOUT));
-        row(g, getString(R.string.settings_licenses), null, v -> go(Page.LICENSES));
-        g = group(null);
-        row(g, getString(R.string.settings_shutdown_all), getString(R.string.settings_shutdown_all_detail),
-                v -> confirmShutdownAll());
     }
 
 
@@ -1898,6 +1896,8 @@ public final class SettingsActivity extends Activity {
         row(g, getString(R.string.about_site), "idroid.run", v -> UpdateCheck.open(this, SITE));
         row(g, getString(R.string.about_source), "github.com/" + UpdateCheck.REPO, v -> UpdateCheck.open(this, SOURCE));
         row(g, getString(R.string.about_releases), null, v -> UpdateCheck.open(this, SOURCE + "/releases"));
+        LinearLayout legal = group(null);
+        row(legal, getString(R.string.settings_licenses), null, v -> go(Page.LICENSES));
         paragraph(getString(R.string.about_firmware));
         paragraph(getString(R.string.about_trademark));
     }
