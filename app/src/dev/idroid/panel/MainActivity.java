@@ -150,6 +150,11 @@ public final class MainActivity extends Activity {
     };
 
     @Override
+    protected void attachBaseContext(android.content.Context base) {
+        super.attachBaseContext(ThemePrefs.wrap(base));
+    }
+
+    @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
         visible = new java.lang.ref.WeakReference<>(this);

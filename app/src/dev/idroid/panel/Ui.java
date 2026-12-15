@@ -19,6 +19,7 @@ import android.widget.Button;
 import android.widget.CompoundButton;
 import android.widget.FrameLayout;
 import android.widget.ImageButton;
+import android.widget.ImageView;
 import android.widget.LinearLayout;
 import android.widget.ProgressBar;
 import android.widget.Switch;
@@ -55,8 +56,8 @@ final class Ui {
         info = a.getColor(R.color.info);
         warn = a.getColor(R.color.warn);
         error = a.getColor(R.color.error);
-        radius = dp(12);
-        rowHeight = dp(52);
+        radius = dp(22);
+        rowHeight = dp(58);
     }
 
     int dp(float v) {
@@ -137,8 +138,8 @@ final class Ui {
      */
     LinearLayout card(LinearLayout body, String heading, int stroke) {
         if (heading != null) {
-            TextView h = label(body, heading.toUpperCase(Locale.getDefault()), 13, textSecondary);
-            h.setPadding(dp(16), dp(24), dp(16), 0);
+            TextView h = label(body, heading, 13, textSecondary);
+            h.setPadding(dp(18), dp(14), dp(18), dp(2));
         }
         LinearLayout g = new LinearLayout(a);
         g.setOrientation(LinearLayout.VERTICAL);
@@ -150,7 +151,7 @@ final class Ui {
         g.setClipToOutline(true);
         LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT,
                 LinearLayout.LayoutParams.WRAP_CONTENT);
-        lp.topMargin = dp(heading != null ? 8 : 20);
+        lp.topMargin = dp(heading != null ? 6 : 12);
         body.addView(g, lp);
         return g;
     }
@@ -176,8 +177,8 @@ final class Ui {
             actions.addView(r, new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1));
             ImageButton info = new ImageButton(a);
             info.setBackground(ripple());
-            info.setImageResource(android.R.drawable.ic_menu_info_details);
-            info.setScaleType(ImageButton.ScaleType.CENTER);
+            info.setImageResource(R.drawable.ic_ui_info);
+            info.setScaleType(ImageButton.ScaleType.CENTER_INSIDE);
             info.setColorFilter(accent);
             info.setContentDescription(a.getString(R.string.settings_help_button, label));
             info.setTooltipText(info.getContentDescription());
@@ -199,6 +200,57 @@ final class Ui {
         group.addView(createRow(label, detail, control, dp(8), dp(16), click));
     }
 
+    /** HyperOS-style home row with a rounded colour icon or a circular text avatar. */
+    TextView leadingRow(LinearLayout group, int iconRes, String avatarText, int color,
+                        String title, String detail, String value, View.OnClickListener click) {
+        if (group.getChildCount() > 0) separator(group, dp(70));
+
+        LinearLayout trailing = new LinearLayout(a);
+        trailing.setGravity(Gravity.CENTER_VERTICAL);
+        if (value != null && !value.isEmpty()) {
+            TextView valueView = label(trailing, value, 15, textSecondary);
+            valueView.setMaxWidth(dp(168));
+            valueView.setSingleLine(true);
+            valueView.setEllipsize(android.text.TextUtils.TruncateAt.END);
+        }
+        if (click != null) trailing.addView(chevron());
+
+        LinearLayout row = createRow(title, detail, trailing, dp(11), dp(16), click);
+        View leading;
+        if (avatarText != null) {
+            TextView avatar = new TextView(a);
+            avatar.setText(avatarText);
+            avatar.setTextColor(Color.WHITE);
+            avatar.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13);
+            avatar.setTypeface(Typeface.create("sans-serif-medium", Typeface.BOLD));
+            avatar.setGravity(Gravity.CENTER);
+            GradientDrawable bg = new GradientDrawable(GradientDrawable.Orientation.TL_BR,
+                    new int[]{0xFF34C759, 0xFF0A84FF});
+            bg.setShape(GradientDrawable.OVAL);
+            avatar.setBackground(bg);
+            leading = avatar;
+        } else {
+            ImageView icon = new ImageView(a);
+            icon.setImageResource(iconRes);
+            icon.setColorFilter(Color.WHITE);
+            icon.setScaleType(ImageView.ScaleType.CENTER_INSIDE);
+            icon.setPadding(dp(9), dp(9), dp(9), dp(9));
+            GradientDrawable bg = new GradientDrawable();
+            bg.setShape(GradientDrawable.RECTANGLE);
+            bg.setCornerRadius(dp(12));
+            bg.setColor(color);
+            icon.setBackground(bg);
+            leading = icon;
+        }
+        LinearLayout.LayoutParams iconParams = new LinearLayout.LayoutParams(dp(40), dp(40));
+        iconParams.rightMargin = dp(14);
+        row.addView(leading, 0, iconParams);
+        group.addView(row);
+        return detail != null
+                ? (TextView) ((LinearLayout) row.getChildAt(1)).getChildAt(1)
+                : null;
+    }
+
     private LinearLayout createRow(String label, String detail, View trailing,
                                    int padV, int padRight, View.OnClickListener click) {
         LinearLayout r = new LinearLayout(a);
@@ -208,6 +260,23 @@ final class Ui {
         if (click != null) {
             r.setBackground(ripple());
             r.setOnClickListener(click);
+            r.setOnTouchListener((v, event) -> {
+                switch (event.getActionMasked()) {
+                    case android.view.MotionEvent.ACTION_DOWN:
+                        v.animate().scaleX(0.985f).scaleY(0.985f).setDuration(90).start();
+                        break;
+                    case android.view.MotionEvent.ACTION_UP:
+                    case android.view.MotionEvent.ACTION_CANCEL:
+                        v.animate().scaleX(1f).scaleY(1f)
+                                .setDuration(180)
+                                .setInterpolator(new android.view.animation.OvershootInterpolator(0.8f))
+                                .start();
+                        break;
+                    default:
+                        break;
+                }
+                return false;
+            });
         }
         LinearLayout texts = new LinearLayout(a);
         texts.setOrientation(LinearLayout.VERTICAL);
@@ -241,13 +310,18 @@ final class Ui {
     /** A line of a check: a mark in the colour of the verdict, what was checked, the finding. */
     void check(LinearLayout body, CharSequence label, String finding, int color) {
         LinearLayout row = new LinearLayout(a);
-        TextView mark = new TextView(a);
-        mark.setText(color == ok ? "✓" : color == error ? "✕" : color == info ? "i" : "!");
-        mark.setTextColor(color);
-        mark.setTextSize(TypedValue.COMPLEX_UNIT_SP, 18);
-        mark.setTypeface(Typeface.DEFAULT_BOLD);
-        mark.setMinWidth(dp(28));
-        row.addView(mark);
+        ImageView mark = new ImageView(a);
+        int icon = color == ok ? R.drawable.ic_ui_check_circle
+                : color == error ? R.drawable.ic_ui_error
+                : color == info ? R.drawable.ic_ui_info
+                : R.drawable.ic_ui_warning;
+        mark.setImageResource(icon);
+        mark.setColorFilter(color);
+        mark.setScaleType(ImageView.ScaleType.CENTER_INSIDE);
+        LinearLayout.LayoutParams markParams =
+                new LinearLayout.LayoutParams(dp(26), dp(26));
+        markParams.rightMargin = dp(10);
+        row.addView(mark, markParams);
         LinearLayout words = new LinearLayout(a);
         words.setOrientation(LinearLayout.VERTICAL);
         TextView l = new TextView(a);
@@ -357,19 +431,24 @@ final class Ui {
 
     /** The hairline above a row, inset from the card's edge, when the card already has one. */
     private void separator(LinearLayout group) {
+        separator(group, dp(16));
+    }
+
+    private void separator(LinearLayout group, int leftMarginPx) {
         if (group.getChildCount() == 0) return;
         View v = new View(a);
+        v.setTag("home_separator");
         v.setBackgroundColor(line);
         LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 1);
-        lp.leftMargin = dp(16);
+        lp.leftMargin = leftMarginPx;
         group.addView(v, lp);
     }
 
-    private TextView chevron() {
-        TextView chevron = new TextView(a);
-        chevron.setText("›");
-        chevron.setTextSize(TypedValue.COMPLEX_UNIT_SP, 22);
-        chevron.setTextColor(textSecondary);
+    private ImageView chevron() {
+        ImageView chevron = new ImageView(a);
+        chevron.setImageResource(R.drawable.ic_ui_chevron);
+        chevron.setColorFilter(textSecondary);
+        chevron.setScaleType(ImageView.ScaleType.CENTER_INSIDE);
         chevron.setPadding(dp(8), 0, 0, dp(2));
         // The row's own words say where it goes; the glyph itself is punctuation to a reader.
         chevron.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);

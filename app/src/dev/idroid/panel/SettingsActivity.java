@@ -44,7 +44,7 @@ import java.io.InputStream;
  * own (AndroidManifest.xml), so that opening it leaves iOS's where it is.
  */
 public final class SettingsActivity extends Activity {
-    private enum Page { MAIN, ABOUT, LICENSES, TEXT, MAC_DESKTOP }
+    private enum Page { MAIN, GENERAL, UPDATES, VM, DISPLAY, APPS, CONNECTION, SUPPORT, ABOUT, LICENSES, TEXT, MAC_DESKTOP }
 
     private Ui ui;
     private int WHITE, GREY, GREEN, RED;  // the palette (Ui), under the names the code reads
@@ -52,6 +52,8 @@ public final class SettingsActivity extends Activity {
     static final String SOURCE = "https://github.com/" + UpdateCheck.REPO;
 
     private Page page = Page.MAIN;
+    private String homeQuery = "";
+    private TextView homeEmpty;
     private String textAsset;  // the TEXT page's: an asset of the APK (the licenses)
     private String hint;       // a choice just made, said under the card it belongs to
     private boolean showDesktopSetup;
@@ -59,7 +61,8 @@ public final class SettingsActivity extends Activity {
     private boolean micEnabled;
     private boolean restartingMac;
     private String lastMacDisplayDesc = "";
-    private TextView back, title;
+    private ImageView back;
+    private TextView title;
     private LinearLayout body;
     private ScrollView scroll;
     private TextView updateDetail, logsDetail, desktopDetail, macTouchDetail;
@@ -82,7 +85,7 @@ public final class SettingsActivity extends Activity {
 
     private void refreshDesktopIfVisible() {
         if (isFinishing() || isDestroyed() || Device.current(this) != Device.MAC) return;
-        if (page == Page.MAIN) {
+        if (page == Page.MAIN || page == Page.VM || page == Page.DISPLAY) {
             if (desktopDetail != null) desktopDetail.setText(desktopSummary());
             return;
         }
@@ -94,7 +97,7 @@ public final class SettingsActivity extends Activity {
 
     private void refreshMacTouchIfVisible() {
         if (isFinishing() || isDestroyed() || Device.current(this) != Device.MAC) return;
-        if (page == Page.MAIN && macTouchDetail != null) {
+        if ((page == Page.MAIN || page == Page.DISPLAY) && macTouchDetail != null) {
             boolean trackpad = getSharedPreferences("panel", MODE_PRIVATE).getBoolean(PanelView.MAC_TRACKPAD, false);
             macTouchDetail.setText(trackpad ? R.string.settings_mac_trackpad : R.string.settings_mac_touchscreen);
         }
@@ -116,10 +119,10 @@ public final class SettingsActivity extends Activity {
 
     @Override protected void onResume() {
         super.onResume();
-        if (resumedOnce && page == Page.MAIN && Device.current(this) == Device.PHONE
+        if (resumedOnce && page == Page.APPS && Device.current(this) == Device.PHONE
                 && micEnabled != MicLink.enabled(this)) render();
         if (resumedOnce && Device.current(this) == Device.MAC) {
-            if (page == Page.MAIN) {
+            if (page == Page.MAIN || page == Page.VM || page == Page.DISPLAY) {
                 if (desktopDetail != null) desktopDetail.setText(desktopSummary());
                 refreshMacTouchIfVisible();
             } else if (page == Page.MAC_DESKTOP && !isFinishing() && !isDestroyed()) render();
@@ -145,6 +148,11 @@ public final class SettingsActivity extends Activity {
     }
 
     @Override
+    protected void attachBaseContext(android.content.Context base) {
+        super.attachBaseContext(ThemePrefs.wrap(base));
+    }
+
+    @Override
     protected void onCreate(Bundle saved) {
         super.onCreate(saved);
         WindowBrightness.apply(this);
@@ -161,14 +169,14 @@ public final class SettingsActivity extends Activity {
         LinearLayout bar = new LinearLayout(this);
         bar.setGravity(Gravity.CENTER_VERTICAL);
         bar.setPadding(dp(8), dp(12), dp(16), dp(4));
-        back = new TextView(this);
-        back.setText("‹");
-        back.setTextSize(34);
-        back.setTextColor(GREEN);
-        back.setPadding(dp(8), 0, dp(12), dp(4));
+        back = new ImageView(this);
+        back.setImageResource(R.drawable.ic_ui_back);
+        back.setColorFilter(GREEN);
+        back.setScaleType(ImageView.ScaleType.CENTER_INSIDE);
+        back.setPadding(dp(6), 0, dp(10), 0);
         back.setContentDescription(getString(R.string.back));
         back.setOnClickListener(v -> goBack());
-        bar.addView(back);
+        bar.addView(back, new LinearLayout.LayoutParams(dp(40), dp(40)));
         title = new TextView(this);
         title.setTextSize(28);
         title.setTextColor(WHITE);
@@ -225,16 +233,45 @@ public final class SettingsActivity extends Activity {
 
     private void go(Page p) {
         page = p;
+        homeQuery = "";
         hint = null;  // a choice's note belongs to the page it was made on
         render();
         scroll.scrollTo(0, 0);
+        playPageEntrance();
+    }
+
+    /** Stagger the cards so navigation does not feel like a single hard cut. */
+    private void playPageEntrance() {
+        body.animate().cancel();
+        for (int i = 0; i < body.getChildCount(); i++) {
+            View card = body.getChildAt(i);
+            card.animate().cancel();
+            card.setAlpha(0f);
+            card.setTranslationY(dp(12));
+            card.animate()
+                    .alpha(1f)
+                    .translationY(0f)
+                    .setStartDelay(Math.min(i, 6) * 38L)
+                    .setDuration(280)
+                    .setInterpolator(new android.view.animation.DecelerateInterpolator(1.15f))
+                    .start();
+        }
     }
 
     private void render() {
         body.removeAllViews();
         updateDetail = logsDetail = desktopDetail = macTouchDetail = null;
+        title.setTextSize(page == Page.MAIN ? 34 : 28);
+        if (back != null) back.setVisibility(page == Page.MAIN ? View.INVISIBLE : View.VISIBLE);
         switch (page) {
-            case MAIN: main(); break;
+            case MAIN: homePage(); break;
+            case GENERAL:
+            case VM: vmPage(); break;
+            case UPDATES: updatesPage(); break;
+            case DISPLAY: displayPage(); break;
+            case APPS: appsPage(); break;
+            case CONNECTION: connectionPage(); break;
+            case SUPPORT: supportPage(); break;
             case ABOUT: about(); break;
             case LICENSES: licenses(); break;
             case TEXT: text(); break;
@@ -271,8 +308,159 @@ public final class SettingsActivity extends Activity {
         }
     }
 
-    private void main() {
+    private void homePage() {
         title.setText(R.string.settings_title);
+        addHomeSearch();
+
+        LinearLayout connected = group(null);
+        homeRow(connected, R.drawable.ic_ui_home_display, 0xFF0A84FF,
+                getString(R.string.settings_category_display), themeModeLabel(), Page.DISPLAY,
+                "display brightness theme dark light refresh gpu screen 显示 亮度 主题 深色 浅色 刷新率 屏幕 显卡");
+        homeRow(connected, R.drawable.ic_ui_home_vm, 0xFFBF5AF2,
+                getString(R.string.settings_category_vm), null, Page.VM,
+                "virtual machine startup safe delete pip navigation 虚拟机 启动 安全 删除 画中画 导航栏");
+        homeRow(connected, R.drawable.ic_ui_home_apps, 0xFF30D158,
+                getString(R.string.settings_category_apps), null, Page.APPS,
+                "apps files ipa install history quick button 应用 文件 安装 历史 快捷按钮");
+        homeRow(connected, R.drawable.ic_ui_home_connection, 0xFF0A84FF,
+                getString(R.string.settings_category_connection), null, Page.CONNECTION,
+                "network lan camera clipboard microphone privacy 网络 局域网 相机 剪贴板 麦克风 隐私");
+
+        LinearLayout system = group(null);
+        homeRow(system, R.drawable.ic_ui_home_update, 0xFFFF9F0A,
+                getString(R.string.settings_update), null, Page.UPDATES,
+                "update beta version release 检查更新 测试版 版本 升级");
+        homeRow(system, R.drawable.ic_ui_home_diagnostics, 0xFF64D2FF,
+                getString(R.string.settings_category_support), null, Page.SUPPORT,
+                "diagnostics logs feedback crash shutdown 诊断 日志 反馈 崩溃 关机");
+        homeRow(system, R.drawable.ic_ui_info, ui.textSecondary,
+                getString(R.string.settings_about), null, Page.ABOUT,
+                "about version licenses 关于 版本 许可证");
+
+        homeEmpty = ui.label(body, getString(R.string.settings_search_empty), 15, ui.textSecondary);
+        homeEmpty.setPadding(dp(20), dp(28), dp(20), 0);
+        homeEmpty.setVisibility(View.GONE);
+        filterHome(homeQuery);
+    }
+
+    private void homeRow(LinearLayout card, int icon, int color, String title, String detail,
+                         Page target, String keywords) {
+        ui.leadingRow(card, icon, null, color, title, detail, null, v -> go(target));
+        card.getChildAt(card.getChildCount() - 1).setTag(keywords.toLowerCase());
+    }
+
+    private void addHomeSearch() {
+        LinearLayout box = new LinearLayout(this);
+        box.setOrientation(LinearLayout.HORIZONTAL);
+        box.setGravity(Gravity.CENTER_VERTICAL);
+        box.setPadding(dp(15), 0, dp(15), 0);
+        GradientDrawable bg = new GradientDrawable();
+        bg.setShape(GradientDrawable.RECTANGLE);
+        bg.setCornerRadius(dp(27));
+        bg.setColor(getColor(R.color.segment_track));
+        box.setBackground(bg);
+
+        ImageView icon = new ImageView(this);
+        icon.setImageResource(R.drawable.ic_ui_search);
+        icon.setColorFilter(ui.textSecondary);
+        LinearLayout.LayoutParams iconParams = new LinearLayout.LayoutParams(dp(21), dp(21));
+        iconParams.rightMargin = dp(9);
+        box.addView(icon, iconParams);
+
+        android.widget.EditText query = new android.widget.EditText(this);
+        query.setBackground(null);
+        query.setHint(R.string.settings_search_hint);
+        query.setHintTextColor(ui.textSecondary);
+        query.setTextColor(ui.textPrimary);
+        query.setTextSize(TypedValue.COMPLEX_UNIT_SP, 16);
+        query.setSingleLine(true);
+        query.setImeOptions(android.view.inputmethod.EditorInfo.IME_ACTION_SEARCH);
+        query.setText(homeQuery);
+        query.setSelection(homeQuery.length());
+        query.addTextChangedListener(new android.text.TextWatcher() {
+            @Override public void beforeTextChanged(CharSequence s, int start, int count, int after) {}
+            @Override public void onTextChanged(CharSequence s, int start, int before, int count) {}
+            @Override public void afterTextChanged(android.text.Editable s) {
+                homeQuery = s.toString();
+                filterHome(homeQuery);
+            }
+        });
+        box.addView(query, new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1));
+
+        LinearLayout.LayoutParams params =
+                new LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(54));
+        params.topMargin = dp(4);
+        params.bottomMargin = dp(14);
+        body.addView(box, params);
+    }
+
+    /** Filter existing rows in place; rebuilding the page would dismiss the IME on every keystroke. */
+    private void filterHome(String rawQuery) {
+        if (homeEmpty == null) return;
+        String q = rawQuery.trim().toLowerCase();
+        int visibleCards = 0;
+
+        for (int cardIndex = 1; cardIndex < body.getChildCount(); cardIndex++) {
+            View cardView = body.getChildAt(cardIndex);
+            if (!(cardView instanceof LinearLayout) || cardView == homeEmpty) continue;
+            LinearLayout card = (LinearLayout) cardView;
+            boolean cardHasRow = false;
+            boolean previousVisibleRow = false;
+            View pendingSeparator = null;
+
+            for (int i = 0; i < card.getChildCount(); i++) {
+                View child = card.getChildAt(i);
+                Object tag = child.getTag();
+                if ("home_separator".equals(tag)) {
+                    child.setVisibility(View.GONE);
+                    pendingSeparator = child;
+                } else if (tag instanceof String) {
+                    boolean matches = q.isEmpty() || ((String) tag).contains(q);
+                    child.setVisibility(matches ? View.VISIBLE : View.GONE);
+                    if (matches) {
+                        if (previousVisibleRow && pendingSeparator != null) {
+                            pendingSeparator.setVisibility(View.VISIBLE);
+                        }
+                        previousVisibleRow = true;
+                        cardHasRow = true;
+                    }
+                    pendingSeparator = null;
+                }
+            }
+
+            card.setVisibility(cardHasRow ? View.VISIBLE : View.GONE);
+            if (cardHasRow) visibleCards++;
+        }
+
+        homeEmpty.setVisibility(!q.isEmpty() && visibleCards == 0 ? View.VISIBLE : View.GONE);
+    }
+
+    private String themeModeLabel() {
+        switch (ThemePrefs.mode(this)) {
+            case ThemePrefs.LIGHT: return getString(R.string.theme_light);
+            case ThemePrefs.DARK: return getString(R.string.theme_dark);
+            default: return getString(R.string.theme_system);
+        }
+    }
+
+    private void updatesPage() {
+        title.setText(R.string.settings_update);
+        updateSections();
+    }
+
+    private void vmPage() {
+        title.setText(R.string.settings_category_vm);
+        deviceWindowSections();
+    }
+
+    private void displayPage() {
+        title.setText(R.string.settings_category_display);
+        LinearLayout appearance = group(getString(R.string.settings_appearance));
+        themePicker(appearance);
+        displaySections();
+    }
+
+    private void updateSections() {
         LinearLayout g = group(null);
         updateDetail = row(g, getString(R.string.settings_update), getString(R.string.settings_version, version()), v -> checkUpdate());
         if (checking) updateDetail.setText(R.string.update_checking);
@@ -282,7 +470,10 @@ public final class SettingsActivity extends Activity {
                     if (checked) button.post(this::checkUpdate);  // what turning it on is for
                 });
         ui.footer(g, getString(R.string.settings_beta_note));
-        g = group(getString(R.string.settings_device));
+    }
+
+    private void deviceWindowSections() {
+        LinearLayout g = group(getString(R.string.settings_device));
         Device current = Device.current(this);
         for (Device d : Device.listed()) {
             boolean now = d == current;
@@ -302,21 +493,6 @@ public final class SettingsActivity extends Activity {
                     v -> deleteSystem());
         if (!deleting && Kernel.trash(this).exists())
             finishDeleting(null);  // what a deletion the app was ended in left
-        if (current.ios()) {
-            row(g, getString(R.string.ipa_pick), getString(R.string.ipa_pick_detail, current.system),
-                    v -> InstallActivity.pick(this));
-            row(g, getString(R.string.share_install), getString(current == Device.PAD ? R.string.share_detail_pad : R.string.share_detail),
-                    v -> Installer.manageHelper(this, current));
-            row(g, getString(R.string.folder_title), getString(R.string.folder_detail),
-                    v -> AndroidFolder.choose(this, current));
-            row(g, getString(R.string.ipa_history), getString(R.string.ipa_history_detail),
-                    v -> { Installer.recover(this); InstallHistory.show(this); });
-            row(g, getString(R.string.net_check), getString(R.string.net_check_detail),
-                    v -> NetworkCheck.show(this, current));
-        }
-        if (Build.VERSION.SDK_INT >= 37) {
-            lanDetail = row(g, getString(R.string.net_lan), getString(lanSummary()), v -> manageLan());
-        }
         if (current == Device.PHONE && MainActivity.hasPip(this)) {
             android.content.SharedPreferences prefs = getSharedPreferences("panel", MODE_PRIVATE);
             boolean on = prefs.getBoolean(MainActivity.PIP, false);
@@ -347,7 +523,11 @@ public final class SettingsActivity extends Activity {
                         button.post(this::render);
                     });
         }
-        if (Device.current(this) == Device.PHONE) {
+    }
+
+    private void displaySections() {
+        Device current = Device.current(this);
+        if (current == Device.PHONE) {
             android.content.SharedPreferences prefs = getSharedPreferences(PhoneDisplay.PREFS, MODE_PRIVATE);
             PhoneDisplay display = Device.phoneDisplay(this, prefs.getInt(PhoneDisplay.WIDTH, 390),
                     prefs.getInt(PhoneDisplay.SCALE, 3));
@@ -363,7 +543,7 @@ public final class SettingsActivity extends Activity {
                     prefs.getBoolean(PhoneDisplay.PIXEL_PERFECT, false),
                     (button, checked) -> prefs.edit().putBoolean(PhoneDisplay.PIXEL_PERFECT, checked).apply());
         }
-        g = group(getString(R.string.panel_brightness));
+        LinearLayout g = group(getString(R.string.panel_brightness));
         android.widget.SeekBar brightness = new android.widget.SeekBar(this);
         android.widget.Switch follow = WindowBrightness.controls(this, null, brightness);
         follow.setText(null);
@@ -410,8 +590,23 @@ public final class SettingsActivity extends Activity {
                     R.string.settings_turnip_help, v -> chooseTurnipMode(mode));
             ui.footer(gpu, Device.current(this).words(getString(R.string.display_next_boot)));
         }
-        if (Device.current(this) == Device.PHONE) {
-            // The features of the running iOS, apart from how it is shown.
+    }
+
+    private void appsPage() {
+        title.setText(R.string.settings_category_apps);
+        Device current = Device.current(this);
+        if (current.ios()) {
+            LinearLayout g = group(getString(R.string.settings_category_apps_group));
+            row(g, getString(R.string.ipa_pick), getString(R.string.ipa_pick_detail, current.system),
+                    v -> InstallActivity.pick(this));
+            row(g, getString(R.string.share_install), getString(current == Device.PAD ? R.string.share_detail_pad : R.string.share_detail),
+                    v -> Installer.manageHelper(this, current));
+            row(g, getString(R.string.folder_title), getString(R.string.folder_detail),
+                    v -> AndroidFolder.choose(this, current));
+            row(g, getString(R.string.ipa_history), getString(R.string.ipa_history_detail),
+                    v -> { Installer.recover(this); InstallHistory.show(this); });
+        }
+        if (current == Device.PHONE) {
             LinearLayout guest = group(null);
             row(guest, getString(R.string.nav_title), getString(R.string.nav_detail), v -> {
                 startActivity(new android.content.Intent(this, MainActivity.class)
@@ -424,13 +619,32 @@ public final class SettingsActivity extends Activity {
             ui.switchRow(guest, getString(R.string.nav_button), getString(R.string.nav_button_detail),
                     prefs.getBoolean(QuickButton.ENABLED, false),
                     (button, checked) -> prefs.edit().putBoolean(QuickButton.ENABLED, checked).apply());
-            ui.switchRow(guest, getString(R.string.settings_camera), getString(R.string.settings_camera_detail),
+        }
+    }
+
+    private void connectionPage() {
+        title.setText(R.string.settings_category_connection);
+        Device current = Device.current(this);
+        if (current.ios() || Build.VERSION.SDK_INT >= 37) {
+            LinearLayout network = group(null);
+            if (current.ios()) {
+                row(network, getString(R.string.net_check), getString(R.string.net_check_detail),
+                        v -> NetworkCheck.show(this, current));
+            }
+            if (Build.VERSION.SDK_INT >= 37) {
+                lanDetail = row(network, getString(R.string.net_lan), getString(lanSummary()), v -> manageLan());
+            }
+        }
+        if (current == Device.PHONE) {
+            LinearLayout privacy = group(getString(R.string.settings_category_privacy_group));
+            android.content.SharedPreferences prefs = getSharedPreferences("panel", MODE_PRIVATE);
+            ui.switchRow(privacy, getString(R.string.settings_camera), getString(R.string.settings_camera_detail),
                     prefs.getBoolean(CameraLink.ENABLED, true),
                     (button, checked) -> prefs.edit().putBoolean(CameraLink.ENABLED, checked).apply());
-            row(guest, getString(R.string.clip_title), getString(R.string.clip_detail), v -> GuestClipboard.menu(this));
+            row(privacy, getString(R.string.clip_title), getString(R.string.clip_detail), v -> GuestClipboard.menu(this));
             boolean optedIn = MicLink.optedIn(this);
             micEnabled = MicLink.enabled(this);
-            ui.switchRow(guest, getString(R.string.mic_input),
+            ui.switchRow(privacy, getString(R.string.mic_input),
                     getString(!optedIn ? R.string.mic_disabled :
                             micEnabled ? R.string.mic_enabled : R.string.mic_revoked), optedIn,
                     (button, checked) -> {
@@ -438,7 +652,11 @@ public final class SettingsActivity extends Activity {
                         button.post(this::render);
                     });
         }
-        g = group(null);
+    }
+
+    private void supportPage() {
+        title.setText(R.string.settings_category_support);
+        LinearLayout g = group(null);
         row(g, getString(R.string.settings_feedback), getString(R.string.settings_feedback_detail), v -> feedback());
         logsDetail = ui.row(g, getString(R.string.settings_logs), getString(R.string.settings_logs_detail),
                 R.string.settings_logs_help, v -> shareLogs());
@@ -456,6 +674,7 @@ public final class SettingsActivity extends Activity {
                 v -> confirmShutdownAll());
     }
 
+
     private void chooseRefreshMode(Gpu.RefreshMode current) {
         Gpu.RefreshMode[] modes = Gpu.RefreshMode.values();
         String[] labels = new String[modes.length];
@@ -464,6 +683,67 @@ public final class SettingsActivity extends Activity {
             modes[which].save(this);
             render();
         });
+    }
+
+    /** Inline iOS-style segmented control; theme switching should not open another dialog. */
+    private void themePicker(LinearLayout card) {
+        LinearLayout box = new LinearLayout(this);
+        box.setOrientation(LinearLayout.VERTICAL);
+        box.setPadding(dp(16), dp(12), dp(16), dp(14));
+        ui.label(box, getString(R.string.settings_theme), 17, ui.textPrimary);
+
+        String[] labels = {
+                getString(R.string.theme_system),
+                getString(R.string.theme_light),
+                getString(R.string.theme_dark)
+        };
+        int current = ThemePrefs.mode(this);
+
+        LinearLayout segments = new LinearLayout(this);
+        segments.setOrientation(LinearLayout.HORIZONTAL);
+        segments.setPadding(dp(3), dp(3), dp(3), dp(3));
+        GradientDrawable track = new GradientDrawable();
+        track.setColor(getColor(R.color.segment_track));
+        track.setCornerRadius(dp(10));
+        segments.setBackground(track);
+
+        LinearLayout.LayoutParams trackParams =
+                new LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(34));
+        trackParams.topMargin = dp(10);
+
+        int ripple = (ui.textPrimary & 0x00FFFFFF) | 0x22000000;
+        for (int i = 0; i < labels.length; i++) {
+            final int mode = i;
+            boolean selected = i == current;
+
+            TextView item = new TextView(this);
+            item.setText(labels[i]);
+            item.setGravity(Gravity.CENTER);
+            item.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13);
+            item.setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL));
+            item.setContentDescription(labels[i]);
+
+            GradientDrawable pill = new GradientDrawable();
+            pill.setCornerRadius(dp(8));
+            if (selected) pill.setColor(getColor(R.color.segment_selected));
+            item.setBackground(new android.graphics.drawable.RippleDrawable(
+                    ColorStateList.valueOf(ripple), pill, pill));
+            item.setTextColor(getColor(selected ? R.color.text_primary : R.color.text_secondary));
+            item.setOnClickListener(v -> {
+                if (ThemePrefs.mode(this) == mode) return;
+                ThemePrefs.setMode(this, mode);
+                recreate();
+            });
+
+            LinearLayout.LayoutParams itemParams =
+                    new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.MATCH_PARENT, 1);
+            itemParams.leftMargin = i == 0 ? 0 : dp(2);
+            itemParams.rightMargin = i == labels.length - 1 ? 0 : dp(2);
+            segments.addView(item, itemParams);
+        }
+
+        box.addView(segments, trackParams);
+        card.addView(box);
     }
 
     private void chooseDriverMode(Gpu.DriverMode current) {
@@ -899,13 +1179,14 @@ public final class SettingsActivity extends Activity {
     /** Neutral bullet row matching ui.check() alignment without showing a warning '!' mark. */
     private void neutralCheckRow(LinearLayout parent, String heading, String detail) {
         LinearLayout row = new LinearLayout(this);
-        TextView mark = new TextView(this);
-        mark.setText("\u2022");
-        mark.setTextColor(GREY);
-        mark.setTextSize(TypedValue.COMPLEX_UNIT_SP, 18);
-        mark.setTypeface(Typeface.DEFAULT_BOLD);
-        mark.setMinWidth(dp(28));
-        row.addView(mark);
+        ImageView mark = new ImageView(this);
+        mark.setImageResource(R.drawable.ic_ui_dot);
+        mark.setColorFilter(GREY);
+        mark.setScaleType(ImageView.ScaleType.CENTER_INSIDE);
+        LinearLayout.LayoutParams markParams =
+                new LinearLayout.LayoutParams(dp(26), dp(26));
+        markParams.rightMargin = dp(10);
+        row.addView(mark, markParams);
         LinearLayout words = new LinearLayout(this);
         words.setOrientation(LinearLayout.VERTICAL);
         TextView l = new TextView(this);

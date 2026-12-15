@@ -23,6 +23,7 @@ import android.util.TypedValue;
 import android.view.Gravity;
 import android.view.View;
 import android.widget.Button;
+import android.widget.ImageView;
 import android.widget.LinearLayout;
 import android.widget.ProgressBar;
 import android.widget.ScrollView;
@@ -65,6 +66,11 @@ public final class SetupActivity extends Activity {
     private boolean switching;
     /** 向导页同样使用粘性全屏；null 仅在 attach 前。 */
     private ImmersiveMode immersive;
+
+    @Override
+    protected void attachBaseContext(android.content.Context base) {
+        super.attachBaseContext(ThemePrefs.wrap(base));
+    }
 
     @Override
     protected void onCreate(Bundle saved) {
@@ -755,12 +761,11 @@ public final class SetupActivity extends Activity {
         LinearLayout head = new LinearLayout(this);
         head.setOrientation(LinearLayout.VERTICAL);
         head.setPadding(dp(16), dp(16), dp(16), dp(14));
-        TextView mark = new TextView(this);
-        mark.setText("!");
-        mark.setTextColor(AMBER);
-        mark.setTextSize(TypedValue.COMPLEX_UNIT_SP, 20);
-        mark.setTypeface(Typeface.DEFAULT_BOLD);
-        mark.setGravity(Gravity.CENTER);
+        ImageView mark = new ImageView(this);
+        mark.setImageResource(R.drawable.ic_ui_warning);
+        mark.setColorFilter(AMBER);
+        mark.setScaleType(ImageView.ScaleType.CENTER_INSIDE);
+        mark.setPadding(dp(8), dp(8), dp(8), dp(8));
         GradientDrawable badge = new GradientDrawable();
         badge.setShape(GradientDrawable.OVAL);
         badge.setColor(Color.argb(0x24, Color.red(AMBER), Color.green(AMBER), Color.blue(AMBER)));
