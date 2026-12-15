@@ -147,7 +147,7 @@ final class GuestQuickActions {
         TextView net = new TextView(activity);
         net.setGravity(Gravity.CENTER);
         net.setTextSize(13);
-        net.setTextColor(ui.textSecondary);
+        net.setTextColor(ui.textPrimary);
         net.setPadding(0, dp(2), 0, dp(8));
         box.addView(net);
         Runnable refresh = new Runnable() {

@@ -1059,7 +1059,7 @@ public final class SettingsActivity extends Activity {
                 String body = runningSpec.isEmpty()
                         ? getString(R.string.mac_desktop_restart_body_unknown, desiredSpec)
                         : getString(R.string.mac_desktop_restart_body, runningSpec);
-                Dialogs.builder(this)
+                Dialogs.danger(Dialogs.builder(this)
                         .setTitle(getString(R.string.mac_desktop_restart_title, desiredSpec))
                         .setMessage(body)
                         .setNegativeButton(R.string.mac_desktop_open_without_restart, (d, w) -> openMainActivity())
@@ -1075,7 +1075,7 @@ public final class SettingsActivity extends Activity {
                                 });
                             }, "restart-mac").start();
                         })
-                        .show();
+                        .show());
             });
         }, "probe-mac").start();
     }
