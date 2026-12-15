@@ -105,7 +105,7 @@ The in-app setup guide checks your device automatically. See
    [Releases](https://github.com/tiann/iDroid/releases/latest), install it, and open it.
    Untested builds of the latest code, made at every change, are the
    [beta](https://github.com/tiann/iDroid/releases/tag/beta) pre-release; turn on
-   **Settings → Beta builds** to be offered them in the app.
+   **Settings → Check for updates → Beta builds** to be offered them in the app.
 2. Follow the first-run setup guide:
    - **Check device:** checks processor, kernel, memory, storage, and GPU.
    - **Allow processes:** lifts Android's child-process ("phantom process") limit
@@ -142,7 +142,7 @@ components.
 ### Troubleshooting & bug reports
 
 Read [KNOWN-ISSUES.md](KNOWN-ISSUES.md) before opening an issue. To share logs for a bug
-report, long-press iDroid's icon → **Settings** → **Share logs** right after the problem
+report, long-press iDroid's icon → **Settings** → **Diagnostics & data** → **Share logs** right after the problem
 (before reopening the app, as each boot overwrites the log) and attach the ZIP to a
 [bug report](https://github.com/tiann/iDroid/issues/new/choose).
 

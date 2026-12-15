@@ -31,27 +31,24 @@ final class ThemePrefs {
     }
 
     static boolean isDark(Context context) {
-        int night = wrap(context).getResources().getConfiguration().uiMode
+        int night = context.getResources().getConfiguration().uiMode
                 & Configuration.UI_MODE_NIGHT_MASK;
+        if (mode(context) == LIGHT) return false;
+        if (mode(context) == DARK) return true;
         return night == Configuration.UI_MODE_NIGHT_YES;
     }
 
     static Context wrap(Context base) {
-        Configuration configuration = new Configuration(base.getResources().getConfiguration());
-        int night;
-        switch (mode(base)) {
-            case LIGHT:
-                night = Configuration.UI_MODE_NIGHT_NO;
-                break;
-            case DARK:
-                night = Configuration.UI_MODE_NIGHT_YES;
-                break;
-            default:
-                night = configuration.uiMode & Configuration.UI_MODE_NIGHT_MASK;
-                break;
-        }
-        configuration.uiMode = (configuration.uiMode & ~Configuration.UI_MODE_NIGHT_MASK) | night;
-        return base.createConfigurationContext(configuration);
+        int mode = mode(base);
+        if (mode == SYSTEM) return base;
+
+        // Start from an empty override so density, screen size, keyboard and other
+        // configuration changes keep propagating from the system/base context.
+        Configuration override = new Configuration();
+        int baseUiMode = base.getResources().getConfiguration().uiMode;
+        override.uiMode = (baseUiMode & Configuration.UI_MODE_TYPE_MASK)
+                | (mode == LIGHT ? Configuration.UI_MODE_NIGHT_NO : Configuration.UI_MODE_NIGHT_YES);
+        return base.createConfigurationContext(override);
     }
 
     private static SharedPreferences prefs(Context context) {

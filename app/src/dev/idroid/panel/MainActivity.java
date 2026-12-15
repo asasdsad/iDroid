@@ -39,6 +39,7 @@ public final class MainActivity extends Activity {
     private volatile float sentVolume = -1;   // what the phone last told the guest
     private volatile long guestAt;   // when iOS's last came
     private PanelView panel;
+    private int appliedThemeMode = ThemePrefs.SYSTEM;
     private GuestQuickActions quickActions;
     private HomeReady homeReady;
     private OrientationLockSync orientationLock;
@@ -151,6 +152,7 @@ public final class MainActivity extends Activity {
 
     @Override
     protected void attachBaseContext(android.content.Context base) {
+        appliedThemeMode = ThemePrefs.mode(base);
         super.attachBaseContext(ThemePrefs.wrap(base));
     }
 
@@ -650,6 +652,10 @@ public final class MainActivity extends Activity {
     @Override
     protected void onResume() {
         super.onResume();
+        if (appliedThemeMode != ThemePrefs.mode(this)) {
+            recreate();
+            return;
+        }
         resumed = true;
         syncMacDisplay();
         if (quickActions != null) quickActions.setActive(!isInPictureInPictureMode());

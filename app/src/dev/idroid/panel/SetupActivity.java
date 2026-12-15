@@ -59,6 +59,7 @@ public final class SetupActivity extends Activity {
     private static boolean probing;
 
     // The firmware step's moving parts, updated in place while a download runs.
+    private int appliedThemeMode = ThemePrefs.SYSTEM;
     private ProgressBar progress;
     private TextView progressText, progressDetail;
     private String firmwareShape;
@@ -69,6 +70,7 @@ public final class SetupActivity extends Activity {
 
     @Override
     protected void attachBaseContext(android.content.Context base) {
+        appliedThemeMode = ThemePrefs.mode(base);
         super.attachBaseContext(ThemePrefs.wrap(base));
     }
 
@@ -138,6 +140,10 @@ public final class SetupActivity extends Activity {
     @Override
     protected void onResume() {
         super.onResume();
+        if (appliedThemeMode != ThemePrefs.mode(this)) {
+            recreate();
+            return;
+        }
         if (immersive != null) immersive.apply();  // 从系统权限/设置页返回后重新隐藏系统栏
         render();  // what the user did elsewhere (Settings) shows on coming back
         main.post(tick);

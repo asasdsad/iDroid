@@ -45,7 +45,7 @@ import java.io.InputStream;
  * own (AndroidManifest.xml), so that opening it leaves iOS's where it is.
  */
 public final class SettingsActivity extends Activity {
-    private enum Page { MAIN, GENERAL, UPDATES, VM, DISPLAY, APPS, CONNECTION, SUPPORT, ABOUT, LICENSES, TEXT, MAC_DESKTOP }
+    private enum Page { MAIN, UPDATES, VM, DISPLAY, APPS, CONNECTION, SUPPORT, ABOUT, LICENSES, TEXT, MAC_DESKTOP }
 
     private Ui ui;
     private int WHITE, GREY, GREEN, RED;  // the palette (Ui), under the names the code reads
@@ -122,7 +122,7 @@ public final class SettingsActivity extends Activity {
 
     @Override protected void onResume() {
         super.onResume();
-        if (resumedOnce && page == Page.APPS && Device.current(this) == Device.PHONE
+        if (resumedOnce && page == Page.CONNECTION && Device.current(this) == Device.PHONE
                 && micEnabled != MicLink.enabled(this)) render();
         if (resumedOnce && Device.current(this) == Device.MAC) {
             if (page == Page.MAIN || page == Page.VM || page == Page.DISPLAY) {
@@ -199,12 +199,23 @@ public final class SettingsActivity extends Activity {
         setContentView(root);
 
         if (saved != null) {
-            page = Page.valueOf(saved.getString("page", Page.MAIN.name()));
+            String savedPage = saved.getString("page", Page.MAIN.name());
+            if ("GENERAL".equals(savedPage)) savedPage = Page.VM.name();
+            try {
+                page = Page.valueOf(savedPage);
+            } catch (IllegalArgumentException ignored) {
+                page = Page.MAIN;
+            }
             textAsset = saved.getString("text");
             showDesktopSetup = saved.getBoolean("desktop_setup", false);
         }
+        if ((page == Page.APPS && !appsAvailable())
+                || (page == Page.CONNECTION && !connectionAvailable())) {
+            page = Page.MAIN;
+        }
         if (Build.VERSION.SDK_INT >= 33) takeBack();
         render();
+        if (!deleting && Kernel.trash(this).exists()) finishDeleting(null);
     }
 
     @Override
@@ -227,10 +238,23 @@ public final class SettingsActivity extends Activity {
     }
 
     private void goBack() {
-        switch (page) {
-            case MAIN: finish(); return;
-            case TEXT: go(Page.LICENSES); return;
-            default: go(Page.MAIN);
+        if (page == Page.MAIN) {
+            finish();
+            return;
+        }
+        go(parentPage(page));
+    }
+
+    private Page parentPage(Page child) {
+        switch (child) {
+            case TEXT:
+                return Page.LICENSES;
+            case LICENSES:
+                return Page.SUPPORT;
+            case MAC_DESKTOP:
+                return Page.VM;
+            default:
+                return Page.MAIN;
         }
     }
 
@@ -268,7 +292,6 @@ public final class SettingsActivity extends Activity {
         if (back != null) back.setVisibility(page == Page.MAIN ? View.INVISIBLE : View.VISIBLE);
         switch (page) {
             case MAIN: homePage(); break;
-            case GENERAL:
             case VM: vmPage(); break;
             case UPDATES: updatesPage(); break;
             case DISPLAY: displayPage(); break;
@@ -323,12 +346,16 @@ public final class SettingsActivity extends Activity {
         homeRow(connected, R.drawable.ic_ui_home_vm, 0xFFBF5AF2,
                 getString(R.string.settings_category_vm), null, Page.VM,
                 "virtual machine startup safe delete pip navigation 虚拟机 启动 安全 删除 画中画 导航栏");
-        homeRow(connected, R.drawable.ic_ui_home_apps, 0xFF30D158,
-                getString(R.string.settings_category_apps), null, Page.APPS,
-                "apps files ipa install history quick button 应用 文件 安装 历史 快捷按钮");
-        homeRow(connected, R.drawable.ic_ui_home_connection, 0xFF0A84FF,
-                getString(R.string.settings_category_connection), null, Page.CONNECTION,
-                "network lan camera clipboard microphone privacy 网络 局域网 相机 剪贴板 麦克风 隐私");
+        if (appsAvailable()) {
+            homeRow(connected, R.drawable.ic_ui_home_apps, 0xFF30D158,
+                    getString(R.string.settings_category_apps), null, Page.APPS,
+                    "apps files ipa install history quick button 应用 文件 安装 历史 快捷按钮");
+        }
+        if (connectionAvailable()) {
+            homeRow(connected, R.drawable.ic_ui_home_connection, 0xFF0A84FF,
+                    getString(R.string.settings_category_connection), null, Page.CONNECTION,
+                    "network lan camera clipboard microphone privacy 网络 局域网 相机 剪贴板 麦克风 隐私");
+        }
 
         LinearLayout system = group(null);
         homeRow(system, R.drawable.ic_ui_home_update, 0xFFFF9F0A,
@@ -351,8 +378,19 @@ public final class SettingsActivity extends Activity {
 
     private void homeRow(LinearLayout card, int icon, int color, String title, String detail,
                          Page target, String keywords) {
-        ui.leadingRow(card, icon, null, color, title, detail, null, v -> go(target));
-        card.getChildAt(card.getChildCount() - 1).setTag(keywords.toLowerCase());
+        ui.leadingRow(card, icon, color, title, detail, null, v -> go(target));
+        String searchable = title + ' ' + (detail == null ? "" : detail) + ' ' + keywords;
+        card.getChildAt(card.getChildCount() - 1).setTag(searchable.toLowerCase());
+    }
+
+    private boolean appsAvailable() {
+        Device current = Device.current(this);
+        return current.ios() || current == Device.PHONE;
+    }
+
+    private boolean connectionAvailable() {
+        Device current = Device.current(this);
+        return current.ios() || current == Device.PHONE || Build.VERSION.SDK_INT >= 37;
     }
 
     private void addHomeSearch() {
@@ -458,7 +496,7 @@ public final class SettingsActivity extends Activity {
             String haystack = (entry.title + ' ' + entry.category + ' ' + entry.keywords).toLowerCase();
             if (!haystack.contains(q)) continue;
             if (shown >= 30) break;
-            ui.leadingRow(homeResults, entry.icon, null, entry.color,
+            ui.leadingRow(homeResults, entry.icon, entry.color,
                     entry.title, entry.category, null, v -> go(entry.page));
             shown++;
         }
@@ -728,8 +766,6 @@ public final class SettingsActivity extends Activity {
         if (installed)
             row(g, getString(R.string.settings_delete_system), getString(R.string.settings_delete_system_detail),
                     v -> deleteSystem());
-        if (!deleting && Kernel.trash(this).exists())
-            finishDeleting(null);  // what a deletion the app was ended in left
         if (current == Device.PHONE && MainActivity.hasPip(this)) {
             android.content.SharedPreferences prefs = getSharedPreferences("panel", MODE_PRIVATE);
             boolean on = prefs.getBoolean(MainActivity.PIP, false);
