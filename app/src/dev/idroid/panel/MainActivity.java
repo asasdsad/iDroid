@@ -532,6 +532,9 @@ public final class MainActivity extends Activity {
     }
 
     static final String PIP = "picture-in-picture";
+    static final String BOOT_PICKER = "boot-device-picker";
+    private static boolean bootChoiceResolved;
+    private boolean bootPickerShowing;
     private boolean resumed;
 
     static boolean hasPip(android.content.Context c) {
@@ -741,6 +744,77 @@ public final class MainActivity extends Activity {
         final AudioLink startSound = new AudioLink();
         sound = startSound;
         syncMacDisplay();
+        bootWithPicker(app, startLink, startSound);
+        if (!isInPictureInPictureMode()) openCameraLink();
+        haptics = HapticLink.open(this, startSound::outputLatencyMs);
+        volume = new VolumeLink(new java.io.File(Kernel.home(this), "volume.sock").getPath(),
+                this::onGuestVolume, mac ? this::syncMacVolume : null);
+        volume.start();
+        // Android remembers each output's volume. On iOS, let volumePoll report
+        // the new level instead of copying the speaker level to a headset.
+        if (mac || watch) audio.registerAudioDeviceCallback(deviceCallback, volumeHandler);
+        volumeHandler.postDelayed(volumePoll, 1000);
+        android.content.IntentFilter ringer = new android.content.IntentFilter(android.media.AudioManager.RINGER_MODE_CHANGED_ACTION);
+        if (Build.VERSION.SDK_INT >= 33) registerReceiver(ringerMode, ringer, android.content.Context.RECEIVER_NOT_EXPORTED);
+        else registerReceiver(ringerMode, ringer);
+        if (macExternal != null) macExternal.start();
+        if (Device.current(this).ios()) LocationLink.start(this);  // while iDroid is in front (where the permission is granted)
+    }
+
+    private boolean shouldShowBootPicker(android.content.Context app) {
+        if (Setup.needed(app) || Kernel.started()) return false;
+        if (!getSharedPreferences("panel", MODE_PRIVATE).getBoolean(BOOT_PICKER, true)) return false;
+        int installed = 0;
+        for (Device d : Device.listed()) if (d.installed(app)) installed++;
+        return installed > 1;
+    }
+
+    private void bootWithPicker(android.content.Context app, PanelLink startLink, AudioLink startSound) {
+        if (bootChoiceResolved || !shouldShowBootPicker(app)) {
+            bootChoiceResolved = true;
+            startKernelBoot(app, startLink, startSound);
+            return;
+        }
+        if (bootPickerShowing) return;
+        bootPickerShowing = true;
+
+        Device current = Device.current(app);
+        java.util.List<Device> systems = new java.util.ArrayList<>();
+        for (Device d : Device.listed()) if (d.installed(app)) systems.add(d);
+        String[] labels = new String[systems.size()];
+        for (int i = 0; i < labels.length; i++) {
+            Device d = systems.get(i);
+            labels[i] = d.name + " · " + d.system + " " + d.version
+                    + (d == current ? " · " + getString(R.string.settings_device_current) : "");
+        }
+
+        Dialogs.builder(this)
+                .setTitle(R.string.boot_picker_title)
+                .setItems(labels, (dialog, which) -> {
+                    bootPickerShowing = false;
+                    bootChoiceResolved = true;
+                    Device selected = systems.get(which);
+                    if (selected == Device.current(app)) {
+                        startKernelBoot(app, startLink, startSound);
+                        return;
+                    }
+                    panel.setStatus(getString(R.string.boot_picker_switching), null);
+                    new Thread(() -> {
+                        Kernel.switchTo(app, selected);
+                        runOnUiThread(() -> {
+                            if (!isFinishing() && !isDestroyed()) {
+                                recreate();
+                            } else {
+                                startKernelBoot(app, startLink, startSound);
+                            }
+                        });
+                    }, "device-switch").start();
+                })
+                .setCancelable(false)
+                .show();
+    }
+
+    private void startKernelBoot(android.content.Context app, PanelLink startLink, AudioLink startSound) {
         new Thread(() -> {  // (it looks for a running system at its panel socket first)
             boolean first = Setup.firstBoot(app);  // before the boot: it makes what tells
             BootStats previous = Kernel.stats;
@@ -774,20 +848,6 @@ public final class MainActivity extends Activity {
             else BackgroundService.stop();
             if (state == Kernel.State.RUNNING && Kernel.started()) watchBoot(app);
         }, "boot").start();
-        if (!isInPictureInPictureMode()) openCameraLink();
-        haptics = HapticLink.open(this, startSound::outputLatencyMs);
-        volume = new VolumeLink(new java.io.File(Kernel.home(this), "volume.sock").getPath(),
-                this::onGuestVolume, mac ? this::syncMacVolume : null);
-        volume.start();
-        // Android remembers each output's volume. On iOS, let volumePoll report
-        // the new level instead of copying the speaker level to a headset.
-        if (mac || watch) audio.registerAudioDeviceCallback(deviceCallback, volumeHandler);
-        volumeHandler.postDelayed(volumePoll, 1000);
-        android.content.IntentFilter ringer = new android.content.IntentFilter(android.media.AudioManager.RINGER_MODE_CHANGED_ACTION);
-        if (Build.VERSION.SDK_INT >= 33) registerReceiver(ringerMode, ringer, android.content.Context.RECEIVER_NOT_EXPORTED);
-        else registerReceiver(ringerMode, ringer);
-        if (macExternal != null) macExternal.start();
-        if (Device.current(this).ios()) LocationLink.start(this);  // while iDroid is in front (where the permission is granted)
     }
 
     /**

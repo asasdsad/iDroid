@@ -203,11 +203,15 @@
     <string name="settings_more">更多功能</string>
     <string name="settings_home_account_detail">虚拟机、数据与同步</string>
     <string name="settings_my_device">我的设备</string>
-    <string name="settings_category_vm">虚拟机与启动</string>
+    <string name="settings_category_vm">系统与启动</string>
     <string name="settings_category_connection">连接与隐私</string>
     <string name="settings_category_privacy_group">隐私与同步</string>
     <string name="settings_search_hint">搜索设置项</string>
     <string name="settings_search_empty">没有匹配的设置项</string>
+    <string name="settings_boot_picker">启动时选择系统</string>
+    <string name="settings_boot_picker_detail">安装了多个系统时，启动前先选择要进入的系统。</string>
+    <string name="boot_picker_title">选择要启动的系统</string>
+    <string name="boot_picker_switching">正在切换系统…</string>
     <string name="theme_system">跟随系统</string>
     <string name="theme_light">浅色</string>
     <string name="theme_dark">深色</string>

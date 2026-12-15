@@ -205,11 +205,15 @@
     <string name="settings_more">その他</string>
     <string name="settings_home_account_detail">仮想マシン、データと同期</string>
     <string name="settings_my_device">マイデバイス</string>
-    <string name="settings_category_vm">仮想マシンと起動</string>
+    <string name="settings_category_vm">システムと起動</string>
     <string name="settings_category_connection">接続とプライバシー</string>
     <string name="settings_category_privacy_group">プライバシーと同期</string>
     <string name="settings_search_hint">設定を検索</string>
     <string name="settings_search_empty">一致する設定がありません</string>
+    <string name="settings_boot_picker">起動時にシステムを選択</string>
+    <string name="settings_boot_picker_detail">複数のシステムがある場合、起動前に選択します。</string>
+    <string name="boot_picker_title">起動するシステムを選択</string>
+    <string name="boot_picker_switching">システムを切り替え中…</string>
     <string name="theme_system">システムに従う</string>
     <string name="theme_light">ライト</string>
     <string name="theme_dark">ダーク</string>

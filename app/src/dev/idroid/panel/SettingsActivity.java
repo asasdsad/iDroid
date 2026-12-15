@@ -25,6 +25,7 @@ import android.util.TypedValue;
 import android.view.Display;
 import android.view.Gravity;
 import android.view.View;
+import android.view.ViewGroup;
 import android.widget.Button;
 import android.widget.EditText;
 import android.widget.ImageView;
@@ -54,6 +55,8 @@ public final class SettingsActivity extends Activity {
     private Page page = Page.MAIN;
     private String homeQuery = "";
     private TextView homeEmpty;
+    private LinearLayout homeResults;
+    private final java.util.List<SearchEntry> searchIndex = new java.util.ArrayList<>();
     private String textAsset;  // the TEXT page's: an asset of the APK (the licenses)
     private String hint;       // a choice just made, said under the card it belongs to
     private boolean showDesktopSetup;
@@ -311,6 +314,7 @@ public final class SettingsActivity extends Activity {
     private void homePage() {
         title.setText(R.string.settings_title);
         addHomeSearch();
+        buildSearchIndex();
 
         LinearLayout connected = group(null);
         homeRow(connected, R.drawable.ic_ui_home_display, 0xFF0A84FF,
@@ -337,6 +341,8 @@ public final class SettingsActivity extends Activity {
                 getString(R.string.settings_about), null, Page.ABOUT,
                 "about version licenses 关于 版本 许可证");
 
+        homeResults = group(null);
+        homeResults.setVisibility(View.GONE);
         homeEmpty = ui.label(body, getString(R.string.settings_search_empty), 15, ui.textSecondary);
         homeEmpty.setPadding(dp(20), dp(28), dp(20), 0);
         homeEmpty.setVisibility(View.GONE);
@@ -394,16 +400,25 @@ public final class SettingsActivity extends Activity {
         body.addView(box, params);
     }
 
-    /** Filter existing rows in place; rebuilding the page would dismiss the IME on every keystroke. */
+    /** Filter existing rows in place; rebuilding the search field would dismiss the IME. */
     private void filterHome(String rawQuery) {
         if (homeEmpty == null) return;
         String q = rawQuery.trim().toLowerCase();
-        int visibleCards = 0;
+        boolean searching = !q.isEmpty();
+        int resultCount = searching ? updateSearchResults(q) : 0;
+        if (homeResults != null) homeResults.setVisibility(searching ? View.VISIBLE : View.GONE);
 
+        int visibleCards = 0;
         for (int cardIndex = 1; cardIndex < body.getChildCount(); cardIndex++) {
             View cardView = body.getChildAt(cardIndex);
             if (!(cardView instanceof LinearLayout) || cardView == homeEmpty) continue;
             LinearLayout card = (LinearLayout) cardView;
+            if (card == homeResults) continue;
+            if (searching) {
+                card.setVisibility(View.GONE);
+                continue;
+            }
+
             boolean cardHasRow = false;
             boolean previousVisibleRow = false;
             View pendingSeparator = null;
@@ -415,7 +430,7 @@ public final class SettingsActivity extends Activity {
                     child.setVisibility(View.GONE);
                     pendingSeparator = child;
                 } else if (tag instanceof String) {
-                    boolean matches = q.isEmpty() || ((String) tag).contains(q);
+                    boolean matches = ((String) tag).contains(q);
                     child.setVisibility(matches ? View.VISIBLE : View.GONE);
                     if (matches) {
                         if (previousVisibleRow && pendingSeparator != null) {
@@ -432,7 +447,229 @@ public final class SettingsActivity extends Activity {
             if (cardHasRow) visibleCards++;
         }
 
-        homeEmpty.setVisibility(!q.isEmpty() && visibleCards == 0 ? View.VISIBLE : View.GONE);
+        homeEmpty.setVisibility(searching && resultCount == 0 ? View.VISIBLE : View.GONE);
+    }
+
+    private int updateSearchResults(String q) {
+        if (homeResults == null) return 0;
+        homeResults.removeAllViews();
+        int shown = 0;
+        for (SearchEntry entry : searchIndex) {
+            String haystack = (entry.title + ' ' + entry.category + ' ' + entry.keywords).toLowerCase();
+            if (!haystack.contains(q)) continue;
+            if (shown >= 30) break;
+            ui.leadingRow(homeResults, entry.icon, null, entry.color,
+                    entry.title, entry.category, null, v -> go(entry.page));
+            shown++;
+        }
+        return shown;
+    }
+
+    private String pageCategory(Page page) {
+        int res;
+        switch (page) {
+            case VM: res = R.string.settings_category_vm; break;
+            case UPDATES: res = R.string.settings_update; break;
+            case APPS: res = R.string.settings_category_apps; break;
+            case CONNECTION: res = R.string.settings_category_connection; break;
+            case SUPPORT:
+            case LICENSES: res = R.string.settings_category_support; break;
+            case ABOUT: res = R.string.settings_about; break;
+            default: res = R.string.settings_category_display; break;
+        }
+        return getString(res);
+    }
+
+    private void indexSetting(java.util.List<SearchEntry> entries, int titleRes, String keywords,
+                             Page page, int icon, int color) {
+        entries.add(new SearchEntry(getString(titleRes), pageCategory(page), keywords, page, icon, color));
+    }
+
+    /** The child rows are indexed separately so search can reach a switch, not only its category. */
+    private void buildSearchIndex() {
+        searchIndex.clear();
+        Device current = Device.current(this);
+        boolean ios = current.ios();
+        boolean phone = current == Device.PHONE;
+        int blue = 0xFF0A84FF;
+        int purple = 0xFFBF5AF2;
+        int green = 0xFF30D158;
+        int cyan = 0xFF64D2FF;
+        int orange = 0xFFFF9F0A;
+        int grey = ui.textSecondary;
+
+        indexSetting(searchIndex, R.string.settings_theme,
+                "theme dark light system appearance 主题 深色 浅色 跟随系统 外观", Page.DISPLAY,
+                R.drawable.ic_ui_home_display, blue);
+        indexSetting(searchIndex, R.string.panel_brightness_follow,
+                "brightness auto screen 亮度 自动亮度 屏幕", Page.DISPLAY,
+                R.drawable.ic_ui_home_display, blue);
+        if (phone) {
+            indexSetting(searchIndex, R.string.phone_zoom,
+                    "zoom points display size resolution 缩放 显示大小 分辨率", Page.DISPLAY,
+                    R.drawable.ic_ui_home_display, blue);
+            indexSetting(searchIndex, R.string.phone_quality,
+                    "quality render scale resolution 画质 渲染 分辨率", Page.DISPLAY,
+                    R.drawable.ic_ui_home_display, blue);
+            indexSetting(searchIndex, R.string.phone_pixel_perfect,
+                    "pixel perfect alignment 像素 精确 对齐", Page.DISPLAY,
+                    R.drawable.ic_ui_home_display, blue);
+        }
+        indexSetting(searchIndex, R.string.settings_refresh,
+                "refresh hz 120hz pro motion 刷新率 高刷 卡顿", Page.DISPLAY,
+                R.drawable.ic_ui_home_display, blue);
+        if (Gpu.carriesTurnip(this)) {
+            indexSetting(searchIndex, R.string.settings_gpu_driver,
+                    "gpu driver vulkan turnip adreno 显卡 驱动 骁龙", Page.DISPLAY,
+                    R.drawable.ic_ui_home_display, blue);
+            indexSetting(searchIndex, R.string.settings_turnip_mode,
+                    "turnip vulkan gpu renderer 显卡 渲染", Page.DISPLAY,
+                    R.drawable.ic_ui_home_display, blue);
+        }
+        if (current == Device.MAC) {
+            indexSetting(searchIndex, R.string.settings_mac_touch,
+                    "trackpad touch input mac 触控板 触屏 鼠标", Page.DISPLAY,
+                    R.drawable.ic_ui_home_display, blue);
+        }
+
+        indexSetting(searchIndex, R.string.settings_device,
+                "system device switch ios ipados macos watchos 系统 设备 切换", Page.VM,
+                R.drawable.ic_ui_home_vm, purple);
+        if (phone && current.installed(this)) {
+            indexSetting(searchIndex, R.string.safe_start,
+                    "safe boot launch crash 安全启动 启动失败 崩溃", Page.VM,
+                    R.drawable.ic_ui_home_vm, purple);
+        }
+        boolean anyInstalled = false;
+        int installedCount = 0;
+        for (Device d : Device.listed()) {
+            if (d.installed(this)) {
+                anyInstalled = true;
+                installedCount++;
+            }
+        }
+        if (anyInstalled) {
+            indexSetting(searchIndex, R.string.settings_delete_system,
+                    "delete remove storage data 删系统 删除 存储 数据", Page.VM,
+                    R.drawable.ic_ui_home_vm, purple);
+        }
+        if (phone && MainActivity.hasPip(this)) {
+            indexSetting(searchIndex, R.string.settings_pip,
+                    "picture in picture floating window 画中画 小窗 悬浮窗", Page.VM,
+                    R.drawable.ic_ui_home_vm, purple);
+        }
+        if (phone && Build.VERSION.SDK_INT >= 30) {
+            indexSetting(searchIndex, R.string.settings_nav_bar,
+                    "navigation bar gesture 导航栏 手势 返回", Page.VM,
+                    R.drawable.ic_ui_home_vm, purple);
+        }
+        if (installedCount > 1) {
+            indexSetting(searchIndex, R.string.settings_boot_picker,
+                    "startup boot choose system multi boot 启动 选择系统 多系统", Page.VM,
+                    R.drawable.ic_ui_home_vm, purple);
+        }
+        if (current == Device.MAC) {
+            indexSetting(searchIndex, R.string.mac_desktop_title,
+                    "external display monitor desktop 外接显示器 桌面", Page.MAC_DESKTOP,
+                    R.drawable.ic_ui_home_vm, purple);
+        }
+
+        if (ios) {
+            indexSetting(searchIndex, R.string.ipa_pick,
+                    "ipa tipa install package 安装 应用 包", Page.APPS,
+                    R.drawable.ic_ui_home_apps, green);
+            indexSetting(searchIndex, R.string.share_install,
+                    "helper share extension 助手 分享 安装", Page.APPS,
+                    R.drawable.ic_ui_home_apps, green);
+            indexSetting(searchIndex, R.string.folder_title,
+                    "android folder files shared directory 文件 目录 共享", Page.APPS,
+                    R.drawable.ic_ui_home_apps, green);
+            indexSetting(searchIndex, R.string.ipa_history,
+                    "install history 安装记录 历史", Page.APPS,
+                    R.drawable.ic_ui_home_apps, green);
+        }
+        if (phone) {
+            indexSetting(searchIndex, R.string.nav_title,
+                    "quick actions floating navigation 快捷操作 悬浮导航", Page.APPS,
+                    R.drawable.ic_ui_home_apps, green);
+            indexSetting(searchIndex, R.string.nav_button,
+                    "quick button floating ball 快捷按钮 悬浮球", Page.APPS,
+                    R.drawable.ic_ui_home_apps, green);
+        }
+
+        if (ios) {
+            indexSetting(searchIndex, R.string.net_check,
+                    "network check connectivity 网络 检查 联网", Page.CONNECTION,
+                    R.drawable.ic_ui_home_connection, blue);
+        }
+        if (Build.VERSION.SDK_INT >= 37) {
+            indexSetting(searchIndex, R.string.net_lan,
+                    "local network permission lan 局域网 本地网络 权限", Page.CONNECTION,
+                    R.drawable.ic_ui_home_connection, blue);
+        }
+        if (phone) {
+            indexSetting(searchIndex, R.string.settings_camera,
+                    "camera gpu permission 相机 摄像头 权限", Page.CONNECTION,
+                    R.drawable.ic_ui_home_connection, blue);
+            indexSetting(searchIndex, R.string.clip_title,
+                    "clipboard copy paste sync 剪贴板 复制 粘贴 同步", Page.CONNECTION,
+                    R.drawable.ic_ui_home_connection, blue);
+            indexSetting(searchIndex, R.string.mic_input,
+                    "microphone audio input 麦克风 录音 语音", Page.CONNECTION,
+                    R.drawable.ic_ui_home_connection, blue);
+        }
+
+        indexSetting(searchIndex, R.string.settings_update,
+                "update version release download ota 检查更新 版本 升级 下载", Page.UPDATES,
+                R.drawable.ic_ui_home_update, orange);
+        indexSetting(searchIndex, R.string.settings_beta,
+                "beta test pre release 测试版 预览版", Page.UPDATES,
+                R.drawable.ic_ui_home_update, orange);
+
+        indexSetting(searchIndex, R.string.settings_feedback,
+                "feedback github issue report 反馈 问题 报告", Page.SUPPORT,
+                R.drawable.ic_ui_home_diagnostics, cyan);
+        indexSetting(searchIndex, R.string.settings_logs,
+                "logs share diagnostic kernel 日志 诊断 导出", Page.SUPPORT,
+                R.drawable.ic_ui_home_diagnostics, cyan);
+        indexSetting(searchIndex, R.string.diag_title,
+                "diagnostics boot stats 诊断 启动 统计", Page.SUPPORT,
+                R.drawable.ic_ui_home_diagnostics, cyan);
+        indexSetting(searchIndex, R.string.exit_title,
+                "exit report crash 退出 崩溃 报告", Page.SUPPORT,
+                R.drawable.ic_ui_home_diagnostics, cyan);
+        if (ios) {
+            indexSetting(searchIndex, R.string.crashes_title,
+                    "launchd crash jetsam 崩溃 闪退", Page.SUPPORT,
+                    R.drawable.ic_ui_home_diagnostics, cyan);
+        }
+        indexSetting(searchIndex, R.string.settings_licenses,
+                "licenses open source 许可证 开源", Page.LICENSES,
+                R.drawable.ic_ui_home_diagnostics, cyan);
+        indexSetting(searchIndex, R.string.settings_shutdown_all,
+                "shutdown kill stop all 关机 停止 结束进程", Page.SUPPORT,
+                R.drawable.ic_ui_home_diagnostics, cyan);
+        indexSetting(searchIndex, R.string.settings_about,
+                "about source version 关于 源码 版本", Page.ABOUT,
+                R.drawable.ic_ui_info, grey);
+    }
+
+    private static final class SearchEntry {
+        final String title;
+        final String category;
+        final String keywords;
+        final Page page;
+        final int icon;
+        final int color;
+
+        SearchEntry(String title, String category, String keywords, Page page, int icon, int color) {
+            this.title = title;
+            this.category = category;
+            this.keywords = keywords;
+            this.page = page;
+            this.icon = icon;
+            this.color = color;
+        }
     }
 
     private String themeModeLabel() {
@@ -522,6 +759,15 @@ public final class SettingsActivity extends Activity {
                         BatteryLink.setWatchOnCharger(this, checked);
                         button.post(this::render);
                     });
+        }
+        int installedCount = 0;
+        for (Device d : Device.listed()) if (d.installed(this)) installedCount++;
+        if (installedCount > 1) {
+            android.content.SharedPreferences prefs = getSharedPreferences("panel", MODE_PRIVATE);
+            ui.switchRow(g, getString(R.string.settings_boot_picker),
+                    getString(R.string.settings_boot_picker_detail),
+                    prefs.getBoolean(MainActivity.BOOT_PICKER, true),
+                    (button, checked) -> prefs.edit().putBoolean(MainActivity.BOOT_PICKER, checked).apply());
         }
     }
 
@@ -685,7 +931,7 @@ public final class SettingsActivity extends Activity {
         });
     }
 
-    /** Inline iOS-style segmented control; theme switching should not open another dialog. */
+    /** Sliding iOS-style segmented control; recreate only after the thumb has moved. */
     private void themePicker(LinearLayout card) {
         LinearLayout box = new LinearLayout(this);
         box.setOrientation(LinearLayout.VERTICAL);
@@ -697,53 +943,105 @@ public final class SettingsActivity extends Activity {
                 getString(R.string.theme_light),
                 getString(R.string.theme_dark)
         };
-        int current = ThemePrefs.mode(this);
+        final int current = ThemePrefs.mode(this);
 
-        LinearLayout segments = new LinearLayout(this);
-        segments.setOrientation(LinearLayout.HORIZONTAL);
-        segments.setPadding(dp(3), dp(3), dp(3), dp(3));
+        android.widget.FrameLayout segments = new android.widget.FrameLayout(this);
+        segments.setClipToOutline(true);
         GradientDrawable track = new GradientDrawable();
         track.setColor(getColor(R.color.segment_track));
         track.setCornerRadius(dp(10));
         segments.setBackground(track);
 
-        LinearLayout.LayoutParams trackParams =
-                new LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(34));
-        trackParams.topMargin = dp(10);
+        View thumb = new View(this);
+        GradientDrawable pill = new GradientDrawable();
+        pill.setCornerRadius(dp(8));
+        pill.setColor(getColor(R.color.segment_selected));
+        thumb.setBackground(pill);
+        android.widget.FrameLayout.LayoutParams thumbParams =
+                new android.widget.FrameLayout.LayoutParams(dp(100), dp(28), Gravity.START | Gravity.CENTER_VERTICAL);
+        segments.addView(thumb, thumbParams);
 
-        int ripple = (ui.textPrimary & 0x00FFFFFF) | 0x22000000;
+        LinearLayout labelRow = new LinearLayout(this);
+        labelRow.setOrientation(LinearLayout.HORIZONTAL);
+        labelRow.setPadding(dp(3), dp(3), dp(3), dp(3));
+        labelRow.setElevation(dp(1));
+        TextView[] items = new TextView[labels.length];
+        int rippleColor = (ui.textPrimary & 0x00FFFFFF) | 0x1F000000;
+
         for (int i = 0; i < labels.length; i++) {
             final int mode = i;
-            boolean selected = i == current;
-
             TextView item = new TextView(this);
             item.setText(labels[i]);
             item.setGravity(Gravity.CENTER);
             item.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13);
             item.setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL));
             item.setContentDescription(labels[i]);
-
-            GradientDrawable pill = new GradientDrawable();
-            pill.setCornerRadius(dp(8));
-            if (selected) pill.setColor(getColor(R.color.segment_selected));
-            item.setBackground(new android.graphics.drawable.RippleDrawable(
-                    ColorStateList.valueOf(ripple), pill, pill));
-            item.setTextColor(getColor(selected ? R.color.text_primary : R.color.text_secondary));
+            item.setTextColor(getColor(i == current ? R.color.text_primary : R.color.text_secondary));
+            android.graphics.drawable.RippleDrawable ripple = new android.graphics.drawable.RippleDrawable(
+                    ColorStateList.valueOf(rippleColor), null,
+                    new android.graphics.drawable.ColorDrawable(Color.WHITE));
+            item.setBackground(ripple);
             item.setOnClickListener(v -> {
-                if (ThemePrefs.mode(this) == mode) return;
+                if (ThemePrefs.mode(this) == mode || !thumb.isEnabled()) return;
+                thumb.setEnabled(false);
+                animateThemeThumb(thumb, items[mode]);
+                animateThemeText(items, mode);
                 ThemePrefs.setMode(this, mode);
-                recreate();
+                segments.postDelayed(this::recreate, 210);
             });
+            items[i] = item;
 
             LinearLayout.LayoutParams itemParams =
                     new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.MATCH_PARENT, 1);
             itemParams.leftMargin = i == 0 ? 0 : dp(2);
             itemParams.rightMargin = i == labels.length - 1 ? 0 : dp(2);
-            segments.addView(item, itemParams);
+            labelRow.addView(item, itemParams);
         }
+        segments.addView(labelRow, new android.widget.FrameLayout.LayoutParams(
+                android.widget.FrameLayout.LayoutParams.MATCH_PARENT,
+                android.widget.FrameLayout.LayoutParams.MATCH_PARENT));
 
+        segments.post(() -> {
+            if (current < 0 || current >= items.length) return;
+            View selected = items[current];
+            ViewGroup.LayoutParams lp = thumb.getLayoutParams();
+            lp.width = selected.getWidth();
+            thumb.setLayoutParams(lp);
+            thumb.setX(selected.getLeft());
+        });
+
+        LinearLayout.LayoutParams trackParams =
+                new LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(38));
+        trackParams.topMargin = dp(10);
         box.addView(segments, trackParams);
         card.addView(box);
+    }
+
+    private void animateThemeThumb(View thumb, View target) {
+        thumb.animate().cancel();
+        thumb.animate()
+                .x(target.getLeft())
+                .setDuration(210)
+                .setInterpolator(new android.view.animation.DecelerateInterpolator(1.2f))
+                .start();
+        ViewGroup.LayoutParams lp = thumb.getLayoutParams();
+        if (lp.width != target.getWidth()) {
+            lp.width = target.getWidth();
+            thumb.setLayoutParams(lp);
+        }
+    }
+
+    private void animateThemeText(TextView[] items, int selected) {
+        for (int i = 0; i < items.length; i++) {
+            final TextView item = items[i];
+            int target = getColor(i == selected ? R.color.text_primary : R.color.text_secondary);
+            android.animation.ValueAnimator color = android.animation.ValueAnimator.ofArgb(
+                    item.getCurrentTextColor(), target);
+            color.setDuration(180);
+            color.addUpdateListener(animator ->
+                    item.setTextColor((Integer) animator.getAnimatedValue()));
+            color.start();
+        }
     }
 
     private void chooseDriverMode(Gpu.DriverMode current) {

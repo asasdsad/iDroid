@@ -64,6 +64,22 @@ final class Ui {
         return Math.round(TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_DIP, v, a.getResources().getDisplayMetrics()));
     }
 
+    private static int shade(int color, float blackRatio) {
+        int a = Color.alpha(color);
+        int r = (int) (Color.red(color) * (1f - blackRatio));
+        int g = (int) (Color.green(color) * (1f - blackRatio));
+        int b = (int) (Color.blue(color) * (1f - blackRatio));
+        return Color.argb(a, r, g, b);
+    }
+
+    private static int tint(int color, float whiteRatio) {
+        int a = Color.alpha(color);
+        int r = (int) (Color.red(color) + (255 - Color.red(color)) * whiteRatio);
+        int g = (int) (Color.green(color) + (255 - Color.green(color)) * whiteRatio);
+        int b = (int) (Color.blue(color) + (255 - Color.blue(color)) * whiteRatio);
+        return Color.argb(a, r, g, b);
+    }
+
     /**
      * Keeps a page's single column to a comfortable width on a large screen: a list stretched
      * over a tablet reads worse than one with margins. Below that width nothing changes.
@@ -203,7 +219,7 @@ final class Ui {
     /** HyperOS-style home row with a rounded colour icon or a circular text avatar. */
     TextView leadingRow(LinearLayout group, int iconRes, String avatarText, int color,
                         String title, String detail, String value, View.OnClickListener click) {
-        if (group.getChildCount() > 0) separator(group, dp(70));
+        if (group.getChildCount() > 0) separator(group, dp(72));
 
         LinearLayout trailing = new LinearLayout(a);
         trailing.setGravity(Gravity.CENTER_VERTICAL);
@@ -234,15 +250,16 @@ final class Ui {
             icon.setImageResource(iconRes);
             icon.setColorFilter(Color.WHITE);
             icon.setScaleType(ImageView.ScaleType.CENTER_INSIDE);
-            icon.setPadding(dp(9), dp(9), dp(9), dp(9));
-            GradientDrawable bg = new GradientDrawable();
+            icon.setPadding(dp(10), dp(10), dp(10), dp(10));
+            GradientDrawable bg = new GradientDrawable(GradientDrawable.Orientation.TL_BR,
+                    new int[]{tint(color, 0.18f), shade(color, 0.03f)});
             bg.setShape(GradientDrawable.RECTANGLE);
-            bg.setCornerRadius(dp(12));
-            bg.setColor(color);
+            bg.setCornerRadius(dp(13));
+            bg.setStroke(dp(1), (0x1FFFFFFF & 0xFFFFFFFF));
             icon.setBackground(bg);
             leading = icon;
         }
-        LinearLayout.LayoutParams iconParams = new LinearLayout.LayoutParams(dp(40), dp(40));
+        LinearLayout.LayoutParams iconParams = new LinearLayout.LayoutParams(dp(42), dp(42));
         iconParams.rightMargin = dp(14);
         row.addView(leading, 0, iconParams);
         group.addView(row);

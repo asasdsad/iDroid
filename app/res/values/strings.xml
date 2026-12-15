@@ -205,11 +205,15 @@
     <string name="settings_more">More</string>
     <string name="settings_home_account_detail">Virtual machine, data and sync</string>
     <string name="settings_my_device">My device</string>
-    <string name="settings_category_vm">Virtual machine &amp; startup</string>
+    <string name="settings_category_vm">System &amp; startup</string>
     <string name="settings_category_connection">Connection &amp; privacy</string>
     <string name="settings_category_privacy_group">Privacy &amp; sync</string>
     <string name="settings_search_hint">Search settings</string>
     <string name="settings_search_empty">No matching settings</string>
+    <string name="settings_boot_picker">Startup system picker</string>
+    <string name="settings_boot_picker_detail">Ask which installed system to boot when more than one is available.</string>
+    <string name="boot_picker_title">Choose a system to start</string>
+    <string name="boot_picker_switching">Switching system…</string>
     <string name="theme_system">Follow system</string>
     <string name="theme_light">Light</string>
     <string name="theme_dark">Dark</string>
