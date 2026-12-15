@@ -401,12 +401,12 @@ public final class SettingsActivity extends Activity {
             android.widget.Toast.makeText(this, R.string.settings_device_busy, android.widget.Toast.LENGTH_LONG).show();
             return;
         }
-        new AlertDialog.Builder(this)
+        Dialogs.danger(Dialogs.builder(this)
                 .setTitle(R.string.settings_shutdown_all_confirm)
                 .setMessage(R.string.settings_shutdown_all_confirm_detail)
                 .setNegativeButton(android.R.string.cancel, null)
                 .setPositiveButton(R.string.settings_shutdown_all_action, (dialog, which) -> shutdownAll())
-                .show();
+                .show());
     }
 
     private void shutdownAll() {
@@ -436,7 +436,7 @@ public final class SettingsActivity extends Activity {
             android.widget.Toast.makeText(this, R.string.settings_device_busy, android.widget.Toast.LENGTH_LONG).show();
             return;
         }
-        new android.app.AlertDialog.Builder(this)
+        Dialogs.builder(this)
                 .setTitle(getString(R.string.settings_device_switch, d.name))
                 .setMessage(getString(R.string.settings_device_switch_detail, Device.current(this).name))
                 .setNegativeButton(android.R.string.cancel, null)
@@ -480,7 +480,7 @@ public final class SettingsActivity extends Activity {
             Device d = installed.get(i);
             names[i] = d.name + " · " + d.system + " " + d.version;
         }
-        new AlertDialog.Builder(this)
+        Dialogs.builder(this)
                 .setTitle(R.string.settings_delete_system_choose)
                 .setItems(names, (dialog, which) -> confirmDelete(installed.get(which)))
                 .setNegativeButton(android.R.string.cancel, null)
@@ -489,7 +489,7 @@ public final class SettingsActivity extends Activity {
 
     private void confirmDelete(Device d) {
         boolean now = d == Device.current(this);
-        new AlertDialog.Builder(this)
+        Dialogs.danger(Dialogs.builder(this)
                 .setTitle(getString(R.string.settings_delete_system_confirm, d.system, d.name))
                 .setMessage(getString(R.string.settings_delete_system_confirm_detail, d.name)
                         + (now ? "\n\n" + getString(R.string.settings_delete_system_running, d.name) : ""))
@@ -532,7 +532,7 @@ public final class SettingsActivity extends Activity {
                         });
                     }, "delete system").start();
                 })
-                .show();
+                .show());
     }
 
     /**
@@ -978,7 +978,7 @@ public final class SettingsActivity extends Activity {
     private void promptCustomResolution(MacDesktop.Config cfg) {
         LinearLayout form = new LinearLayout(this);
         form.setOrientation(LinearLayout.VERTICAL);
-        form.setPadding(dp(20), dp(12), dp(20), dp(4));
+        form.setPadding(dp(24), dp(8), dp(24), dp(4));
 
         TextView note = new TextView(this);
         note.setText(R.string.mac_desktop_custom_hint);
@@ -986,12 +986,15 @@ public final class SettingsActivity extends Activity {
         note.setTextSize(13);
         form.addView(note);
 
+        int fieldPad = dp(14);
         EditText widthInput = new EditText(this);
         widthInput.setHint(R.string.mac_desktop_custom_width);
         widthInput.setInputType(InputType.TYPE_CLASS_NUMBER);
         widthInput.setTextColor(WHITE);
         widthInput.setHintTextColor(GREY);
         widthInput.setText(String.valueOf(cfg.customWidth));
+        widthInput.setBackgroundResource(R.drawable.dialog_input_bg);
+        widthInput.setPadding(fieldPad, dp(12), fieldPad, dp(12));
         form.addView(widthInput, ui.wrap(dp(12)));
 
         EditText heightInput = new EditText(this);
@@ -1000,9 +1003,11 @@ public final class SettingsActivity extends Activity {
         heightInput.setTextColor(WHITE);
         heightInput.setHintTextColor(GREY);
         heightInput.setText(String.valueOf(cfg.customHeight));
+        heightInput.setBackgroundResource(R.drawable.dialog_input_bg);
+        heightInput.setPadding(fieldPad, dp(12), fieldPad, dp(12));
         form.addView(heightInput, ui.wrap(dp(8)));
 
-        new AlertDialog.Builder(this, R.style.Idroid_Dialog)
+        Dialogs.builder(this)
                 .setTitle(R.string.mac_desktop_custom_title)
                 .setView(form)
                 .setNegativeButton(android.R.string.cancel, null)
@@ -1054,7 +1059,7 @@ public final class SettingsActivity extends Activity {
                 String body = runningSpec.isEmpty()
                         ? getString(R.string.mac_desktop_restart_body_unknown, desiredSpec)
                         : getString(R.string.mac_desktop_restart_body, runningSpec);
-                new AlertDialog.Builder(this, R.style.Idroid_Dialog)
+                Dialogs.builder(this)
                         .setTitle(getString(R.string.mac_desktop_restart_title, desiredSpec))
                         .setMessage(body)
                         .setNegativeButton(R.string.mac_desktop_open_without_restart, (d, w) -> openMainActivity())
@@ -1205,7 +1210,7 @@ public final class SettingsActivity extends Activity {
     private void showCrashes() {
         Device device = Device.current(this);
         if (!device.ios() || crashes != null) return;
-        AlertDialog dialog = new AlertDialog.Builder(this).setTitle(R.string.crashes_title)
+        AlertDialog dialog = Dialogs.builder(this).setTitle(R.string.crashes_title)
                 .setMessage(R.string.crashes_reading).setPositiveButton(android.R.string.ok, null).show();
         crashes = dialog;
         dialog.setOnDismissListener(d -> crashes = null);
