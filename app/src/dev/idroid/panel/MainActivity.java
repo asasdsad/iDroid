@@ -29,6 +29,7 @@ public final class MainActivity extends Activity {
 
     private PanelLink link;
     private MicLink mic;
+    private MotionLink motionLink;
     private AudioLink sound;
     private CameraLink camera;
     private HapticLink haptics;         // iOS's haptics, for this device's motor
@@ -674,6 +675,7 @@ public final class MainActivity extends Activity {
     public void onConfigurationChanged(Configuration newConfig) {
         super.onConfigurationChanged(newConfig);
         if (link != null) link.refreshDisplayRotation();
+        if (motionLink != null) motionLink.refreshDisplay(this);
         syncMacDisplay();
         if (newConfig.densityDpi != lastDensityDpi) {
             lastDensityDpi = newConfig.densityDpi;
@@ -804,6 +806,7 @@ public final class MainActivity extends Activity {
         if (Build.VERSION.SDK_INT >= 33) registerReceiver(ringerMode, ringer, android.content.Context.RECEIVER_NOT_EXPORTED);
         else registerReceiver(ringerMode, ringer);
         if (macExternal != null) macExternal.start();
+        if (Device.current(this) == Device.PHONE) motionLink = MotionLink.start(this);
         if (Device.current(this).ios()) LocationLink.start(this);  // while iDroid is in front (where the permission is granted)
         // What iOS puts in On My iPhone > Send to Android, in Download/iOS.
         if (Device.current(this).ios()) SendToAndroid.start(this);
@@ -882,7 +885,13 @@ public final class MainActivity extends Activity {
                 startLink.start(PanelLink.socketPath(app));
                 startSound.start(AudioLink.socketPath(app));
             }
-            if (homeReady != null) homeReady.start();  // after the boot: a new one has removed what the last said
+            if (homeReady != null) {
+                // A new boot has now removed the previous marker. onStop retires the link
+                // before stopping these watches; check it under the same lock as stop().
+                synchronized (homeReady) {
+                    if (!startLink.stopped()) homeReady.start();
+                }
+            }
             if (state == Kernel.State.FAILED)
                 panel.setStatus(Device.current(app).words(app.getString(R.string.status_failed)).toString(),
                         app.getString(R.string.status_failed_detail));
@@ -1069,6 +1078,7 @@ public final class MainActivity extends Activity {
         View decor = getWindow().peekDecorView();
         if (decor != null) decor.removeCallbacks(releaseKeysIfUnfocused);
         if (macControls != null) macControls.releaseAllKeys();
+        if (motionLink != null) { motionLink.release(); motionLink = null; }
         LocationLink.stop(this);
         if (displayManager != null) displayManager.unregisterDisplayListener(displayListener);
         if (orientationLock != null) orientationLock.stop();
