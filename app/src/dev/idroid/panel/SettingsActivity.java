@@ -665,6 +665,9 @@ public final class SettingsActivity extends Activity {
                 "beta test pre release 测试版 预览版", Page.UPDATES,
                 R.drawable.ic_ui_home_update, orange);
 
+        indexSetting(searchIndex, R.string.settings_performance,
+                "performance overlay fps frame rate 性能 浮层 帧率", Page.SUPPORT,
+                R.drawable.ic_ui_home_diagnostics, cyan);
         indexSetting(searchIndex, R.string.settings_feedback,
                 "feedback github issue report 反馈 问题 报告", Page.SUPPORT,
                 R.drawable.ic_ui_home_diagnostics, cyan);
@@ -946,6 +949,9 @@ public final class SettingsActivity extends Activity {
     private void supportPage() {
         title.setText(R.string.settings_category_support);
         LinearLayout g = group(null);
+        ui.switchRow(g, getString(R.string.settings_performance),
+                getString(R.string.settings_performance_detail), PerformanceOverlay.enabled(this),
+                (button, checked) -> PerformanceOverlay.setEnabled(this, checked));
         row(g, getString(R.string.settings_feedback), getString(R.string.settings_feedback_detail), v -> feedback());
         logsDetail = ui.row(g, getString(R.string.settings_logs), getString(R.string.settings_logs_detail),
                 R.string.settings_logs_help, v -> shareLogs());
