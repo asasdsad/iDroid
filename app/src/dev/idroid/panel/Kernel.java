@@ -33,10 +33,20 @@ final class Kernel {
     private static volatile String activeMacPanelSpec;
     private static volatile File lastMacPanelFile;
     private static Process process;  // the first ikernel process (launchd), if this app process started it
+    private static final String AVC_DECODER = "--avc-decoder";
+    private static final String HEVC_DECODER = "--hevc-decoder";
+    private static VideoDecoderLink video;  // owned by this boot, not by an Activity
     private static volatile int generation;  // one more for each boot, to tell a watcher its boot is gone
     private static final Object bootLock = new Object();  // a boot beginning and a watcher reporting do not cross
 
     enum State { NO_FIRMWARE, RUNNING, FAILED }
+
+    /** The last boot did not start because the GPU cannot draw for iOS (Gpu.cpuAllowed). */
+    private static volatile boolean gpuRequired;
+
+    static boolean gpuRequired() {
+        return gpuRequired;
+    }
 
     private Kernel() { }
 
@@ -62,6 +72,10 @@ final class Kernel {
             throw new IOException(c.getString(R.string.settings_device_busy));
         if (Installer.busy())
             throw new IOException(c.getString(R.string.settings_delete_system_installing));
+        // Safe mode draws on the CPU: a way around a GPU setting that went wrong, not a way
+        // to run iOS where the GPU cannot draw for it.
+        if (!Gpu.cpuAllowed(c, home(c)) && Gpu.probe(c).cpuRendering())
+            throw new IOException(c.getString(R.string.gpu_required));
         offline(c);
         return boot(c, true);
     }
@@ -69,11 +83,15 @@ final class Kernel {
     private static State boot(Context c, boolean safe) {
         if (!hasFirmware(c)) return State.NO_FIRMWARE;
         if (process != null && process.isAlive()) return State.RUNNING;
+        gpuRequired = false;
         ExitReport.finish();
         NetworkLink.start(c, home(c));
         AndroidFolder.start(c, Device.current(c));
         if (panelAnswers(c)) {
-            if (Device.current(c) == Device.MAC) activeMacPanelSpec = savedMacPanelSpec(c);
+            Device current = Device.current(c);
+            if (current == Device.MAC) activeMacPanelSpec = savedMacPanelSpec(c);
+            if (current == Device.PHONE && video == null)
+                video = VideoDecoderLink.reattach(home(c));
             return State.RUNNING;
         }
         synchronized (bootLock) {
@@ -84,6 +102,7 @@ final class Kernel {
         stats = boot;
         File home = home(c);
         java.util.List<String> extra = safe ? java.util.Collections.emptyList() : lines(new File(home, "ikernel.args"));
+        java.util.List<String> decoders = takeDecoderOptions(extra);
         String customSerial = serial(c);
         String bootSerial = resolveBootSerial(defaultSerial(c), customSerial, extra);
         HomeReady.forget(c);  // the new system says again when its Home Screen is up
@@ -154,8 +173,18 @@ final class Kernel {
             cmd.add("0");
         }
         java.util.List<String> gpu = safe ? java.util.Collections.emptyList() : Gpu.start(c, home, display, camera);
-        cmd.addAll(gpu);
         boolean cpuDisplay = gpu.isEmpty() || gpu.contains("--gpu-only");
+        if (cpuDisplay && !safe && program.isEmpty() && !Gpu.cpuAllowed(c, home)
+                && !BootStats.requestsGpu(withProgram(extra))) {
+            // No boot drawn on the CPU that was not chosen (Gpu.cpuAllowed): the app says why
+            // iOS did not start, and opens the guide's GPU step, where it can be. Not an
+            // exit to report: nothing was started.
+            synchronized (boot) { boot.failed = true; }
+            gpuRequired = true;
+            Log.e(TAG, "the GPU cannot draw for " + device.system + " (files/gpu-host.log): not started");
+            return State.FAILED;
+        }
+        cmd.addAll(gpu);
         if (cpuDisplay) {
             // Drawn on the CPU there are no GPU options, --refresh included: Settings' refresh
             // rate is passed here, so that it holds for either way of drawing.
@@ -181,6 +210,7 @@ final class Kernel {
             cmd.add("--serial");
             cmd.add(customSerial);
         }
+        int beforeExtra = cmd.size();
         cmd.addAll(extra);
         boolean requestsGpu = BootStats.requestsGpu(cmd);
         if (device.ios()) Locales.apply(c, new File(home, "root"));  // Android's languages, region, clock format
@@ -188,7 +218,12 @@ final class Kernel {
         File ended = new File(home, "ikernel.reboot");
         ended.delete();  // what an earlier system said as it ended
         final int thisBoot = generation;
+        if (device == Device.PHONE) {
+            video = VideoDecoderLink.forBoot(home, !decoders.isEmpty());
+            if (video != null) cmd.addAll(beforeExtra, decoders);
+        }
         try {
+            LogShare.beforeBoot(home);
             process = new ProcessBuilder(cmd)
                     .directory(home)
                     .redirectErrorStream(true)
@@ -207,8 +242,37 @@ final class Kernel {
             watchEnd(c.getApplicationContext(), process, ended, thisBoot);
             return State.RUNNING;
         } catch (IOException e) {
+            closeVideo();
             return launchFailed(c, boot, "cannot start ikernel", e);
         }
+    }
+
+    // Extract these value-less flags before parsing serial, panel and GPU options.
+    // A value or an argument to a guest executable is not a request to start a listener.
+    private static java.util.List<String> takeDecoderOptions(java.util.List<String> args) {
+        java.util.List<String> requested = new java.util.ArrayList<>();
+        for (int i = 0; i < args.size() && args.get(i).startsWith("-"); ) {
+            if (AVC_DECODER.equals(args.get(i)) || HEVC_DECODER.equals(args.get(i))) {
+                requested.add(args.remove(i));
+            } else i += BootStats.optionWidth(args.get(i));
+        }
+        return requested;
+    }
+
+    private static void closeVideo() {
+        if (video != null) {
+            video.close();
+            video = null;
+        }
+    }
+
+    /** ikernel.args as requestsGpu reads a command: after the program's name. */
+    private static java.util.List<String> withProgram(java.util.List<String> args) {
+        java.util.List<String> command = new java.util.ArrayList<>();
+        command.add("ikernel");
+        command.addAll(args);
+        command.add("/sbin/launchd");
+        return command;
     }
 
     private static State launchFailed(Context c, BootStats boot, String reason, Exception e) {
@@ -506,6 +570,10 @@ final class Kernel {
             } catch (InterruptedException e) {
                 return;
             }
+            synchronized (Kernel.class) {
+                if (process != p) return;  // an old watcher must not stop a newer boot's listener
+                closeVideo();  // includes an unexpected exit, with no reboot marker
+            }
             boolean restart;
             synchronized (bootLock) {
                 if (boot != generation) return;  // a later boot owns the marker and the screen
@@ -737,7 +805,7 @@ final class Kernel {
      * take a slow system for a gone one and end it. A listener whose queue is full answers too.
      * Not on the main thread.
      */
-    private static boolean panelAnswers(Context c) {
+    static boolean panelAnswers(Context c) {
         File path = PanelLink.socketPath(c);
         if (!path.exists()) return false;
         // Natively the connect does not wait: on a full queue it says so (EAGAIN) at once.
@@ -761,6 +829,7 @@ final class Kernel {
      * ended in HOST_EXIT_MS is killed. Not on the main thread: boot's callers run it on their own.
      */
     private static void killAll() {
+        closeVideo();  // new boot, device switch or shutdown
         long began = android.os.SystemClock.uptimeMillis();
         File[] entries = new File("/proc").listFiles();
         if (entries == null) return;

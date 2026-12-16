@@ -73,6 +73,7 @@ public final class MainActivity extends Activity {
     private final ReturnKey returnKey = new ReturnKey();
     private Thread bootWatch;  // the boot's end, if this app process started it (watchBoot)
     private int bootWatched = -1;  // the boot that watcher belongs to: a new boot gets its own
+    private final java.lang.ref.WeakReference<MainActivity> self = new java.lang.ref.WeakReference<>(this);
     private static java.lang.ref.WeakReference<MainActivity> visible;
 
     /** Closes this task when Settings shuts down all instances. */
@@ -173,7 +174,7 @@ public final class MainActivity extends Activity {
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
-        visible = new java.lang.ref.WeakReference<>(this);
+        visible = self;
         if (!Device.current(this).ios()) WifiLink.stop();
         if (Setup.needed(this)) {  // a device not set up yet: the guide first
             startActivity(new android.content.Intent(this, SetupActivity.class));
@@ -687,6 +688,11 @@ public final class MainActivity extends Activity {
         if (panel != null && !mac && !watch) panel.syncRotation();
     }
 
+    private void applyPanelBrightness() {
+        if (panel != null) panel.applyBrightness(this);
+        else WindowBrightness.apply(this);
+    }
+
     @Override
     protected void onResume() {
         super.onResume();
@@ -705,7 +711,7 @@ public final class MainActivity extends Activity {
         }
         if (panel != null && !isInPictureInPictureMode()) openCameraLink();
         updatePip();
-        WindowBrightness.apply(this);
+        applyPanelBrightness();
         applyImmersiveMode();
         syncPerformanceOverlay(isInPictureInPictureMode());
     }
@@ -763,7 +769,7 @@ public final class MainActivity extends Activity {
         if (hasFocus) GuestClipboard.onPanelFocus(this);
         if (hasFocus) {
             if (decor != null) decor.removeCallbacks(releaseKeysIfUnfocused);
-            WindowBrightness.apply(this);
+            applyPanelBrightness();
             if (pendingQuickActions) {
                 pendingQuickActions = false;
                 quickActions.show();
@@ -892,10 +898,20 @@ public final class MainActivity extends Activity {
                     if (!startLink.stopped()) homeReady.start();
                 }
             }
-            if (state == Kernel.State.FAILED)
+            if (state == Kernel.State.FAILED) {
                 panel.setStatus(Device.current(app).words(app.getString(R.string.status_failed)).toString(),
-                        app.getString(R.string.status_failed_detail));
-            else if (first) {
+                        Kernel.gpuRequired() ? Device.current(app).words(app.getString(R.string.gpu_required)).toString()
+                                : app.getString(R.string.status_failed_detail));
+                // The guide's GPU step says what the device lacks, and is where CPU rendering
+                // can be chosen: a system installed by a version that drew on the CPU unasked.
+                if (Kernel.gpuRequired()) runOnUiThread(() -> {
+                    if (isFinishing() || isDestroyed()) return;
+                    startActivity(new android.content.Intent(app, SetupActivity.class).putExtra(SetupActivity.GPU_STEP, true)
+                            .addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK
+                                    | android.content.Intent.FLAG_ACTIVITY_CLEAR_TASK));
+                    finish();
+                });
+            } else if (first) {
                 panel.clearFailure();  // a first boot on its way is not the failure the last one left
                 panel.setStatus(app.getString(R.string.status_first_boot), app.getString(R.string.status_first_boot_detail));
             }
@@ -932,16 +948,23 @@ public final class MainActivity extends Activity {
         // that is not a reason to leave this boot unwatched.
         if (bootWatch != null && bootWatch.isAlive() && bootWatched == boot) return;
         bootWatched = boot;
+        // A recreated activity may watch the same boot. Keep watching for the service,
+        // but do not hold this activity and its panel for the full five minutes.
+        final java.lang.ref.WeakReference<MainActivity> owner = self;
         bootWatch = new Thread(() -> {
             for (int i = 0; i < 150; i++) {
                 android.os.SystemClock.sleep(2000);
-                if (boot != Kernel.generation()) return;  // let go of the old activity
+                if (boot != Kernel.generation()) return;
                 if (!Kernel.ended()) continue;
                 Kernel.report(boot, BackgroundService::stop);  // this boot's system is gone
+                if (owner.get() == null) return;
                 String why = Kernel.why(app);
-                Kernel.report(boot, () -> panel.showFailure(  // unless a later boot took over
-                        Device.current(app).words(app.getString(R.string.status_failed)).toString(),
-                        why != null ? why : app.getString(R.string.status_failed_detail)));
+                Kernel.report(boot, () -> {  // the boot or the activity may have changed during the read
+                    MainActivity a = owner.get();
+                    if (a != null) a.panel.showFailure(
+                            Device.current(app).words(app.getString(R.string.status_failed)).toString(),
+                            why != null ? why : app.getString(R.string.status_failed_detail));
+                });
                 return;
             }
         }, "boot-watch");
@@ -1102,7 +1125,8 @@ public final class MainActivity extends Activity {
 
     @Override
     protected void onDestroy() {
-        if (visible != null && visible.get() == this) visible = null;
+        if (visible == self) visible = null;
+        self.clear();
         if (Kernel.onEnd == end) Kernel.onEnd = null;
         if (camera != null) { camera.close(); camera = null; }
         if (mac && isFinishing()) MacExternalDisplay.setLaunchDisplayId(android.view.Display.DEFAULT_DISPLAY);
