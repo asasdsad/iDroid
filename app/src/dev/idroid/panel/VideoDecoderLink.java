@@ -41,9 +41,9 @@ final class VideoDecoderLink implements Closeable {
     private final boolean mac;
     private final int available;
     private LocalSocket bound;
-    // While a codec is starting it cannot admit a second iOS player.
-    // Once started, its value is the mask it can offer another connection.
-    private final HashMap<LocalSocket, Integer> current = new HashMap<>(); // guarded by this
+    // Guarded by this. A null value reserves a slot during configuration
+    // or when a component cannot report its concurrency limit.
+    private final HashMap<LocalSocket, AvcProtocol.Player> current = new HashMap<>();
     private volatile boolean closed;
 
     VideoDecoderLink(File path, boolean mac) {
@@ -156,12 +156,12 @@ final class VideoDecoderLink implements Closeable {
                     // The macOS wallpaper player can prepare its next loop.
                     // An iOS player may also open a new stream before closing
                     // the previous one. Never block behind a paused player.
-                    int offer = !mac && current.size() == 1 ? current.values().iterator().next() : available;
-                    if (closed || current.size() >= 2 || offer == 0) {
+                    int offer = AvcProtocol.offer(available, mac, current.values(), SystemClock.elapsedRealtime());
+                    if (closed || offer == 0) {
                         peer.close();
                         continue;
                     }
-                    current.put(peer, 0);
+                    current.put(peer, null);
                     new Thread(() -> servePeer(peer, offer), "video-decoder").start();
                 }
             }
@@ -178,16 +178,18 @@ final class VideoDecoderLink implements Closeable {
         current.remove(peer);
     }
 
-    private void allowOverlap(LocalSocket socket, MediaCodec codec, String mime, int type) {
+    private AvcProtocol.Player allowOverlap(LocalSocket socket, MediaCodec codec, String mime, int type) {
         int count;
         try {
             count = codec.getCodecInfo().getCapabilitiesForType(mime).getMaxSupportedInstances();
         } catch (RuntimeException ignored) {
-            return; // Keep one player if the component cannot report a limit.
+            return null; // Keep one player if the component cannot report a limit.
         }
+        AvcProtocol.Player player = new AvcProtocol.Player(type, count);
         synchronized (this) {
-            current.put(socket, AvcProtocol.overlapOffer(type, count));
+            current.put(socket, player);
         }
+        return player;
     }
 
     private void servePeer(LocalSocket socket, int offer) {
@@ -427,7 +429,7 @@ final class VideoDecoderLink implements Closeable {
                 // times, as for AVC. Keep Main 10 and the Mac pipeline untouched.
                 boolean iosHevc = !mac && stream.hevc && !p010;
                 decodeOrder = stream.aerial || startDecoder(codec, format, false, iosHevc);
-                if (!mac) allowOverlap(socket, codec, mime, type);
+                AvcProtocol.Player player = mac ? null : allowOverlap(socket, codec, mime, type);
                 semiPlanar = stream.aerial ? aerial.semiPlanar : !p010 && isSemiPlanar(format);
                 if (!p010) packer = new CameraYuv(stream.width, stream.height, 0);
                 int layers = stream.aerial ? aerial.configure(stream) : 0;
@@ -440,7 +442,12 @@ final class VideoDecoderLink implements Closeable {
                 }
                 while (!closed) {
                     // 暂停时只延长两次请求间的等待，读半包或写回受阻仍按 5 秒超时。
-                    if (Os.poll(poll, PAUSE_MS) == 0 || closed) return;
+                    if (player != null && delivered > 0) player.waitingSince = SystemClock.elapsedRealtime();
+                    try {
+                        if (Os.poll(poll, PAUSE_MS) == 0 || closed) return;
+                    } finally {
+                        if (player != null) player.waitingSince = 0;
+                    }
                     int size = stream.readSample();
                     if (closed) return;
                     if (stream.aerial) {

@@ -5,6 +5,7 @@ package dev.idroid.panel;
 import java.io.DataInputStream;
 import java.io.IOException;
 import java.nio.ByteBuffer;
+import java.util.Collection;
 import java.util.HashSet;
 
 /** VideoToolbox link framing. All lengths and tags are big-endian u32s. */
@@ -17,10 +18,34 @@ final class AvcProtocol {
         return 0x80 | (avc ? AVC : 0) | (hevcMain && hevcMain10P010 ? HEVC : 0);
     }
 
-    // Only the running component's codec has a known concurrency limit.
-    static int overlapOffer(int type, int instances) {
-        if (instances < 2 || (type != AVC && type != HEVC)) return 0;
-        return 0x80 | type;
+    static final class Player {
+        final int type, instances;
+        // Set only while polling for another sample after producing a picture.
+        volatile long waitingSince;
+
+        Player(int type, int instances) {
+            this.type = type;
+            this.instances = instances;
+        }
+    }
+
+    // A paused player can retain its references for minutes. Leave room for
+    // a handoff between two other players after a full second without input.
+    // If it resumes, all three still count against the component's limit.
+    static int offer(int available, boolean mac, Collection<Player> players, long nowMs) {
+        int count = players.size();
+        if (mac || count == 0) return count < 2 ? available : 0;
+        if (count >= 3) return 0;
+        int common = available & (AVC | HEVC);
+        boolean idle = false;
+        for (Player p : players) {
+            if (p == null || p.instances <= count) return 0;
+            common &= p.type;
+            long since = p.waitingSince;
+            if (since != 0 && nowMs - since >= 1000) idle = true;
+        }
+        if (count == 2 && !idle) return 0;
+        return common == AVC || common == HEVC ? 0x80 | common : 0;
     }
 
     static final int MAX_SAMPLE = 4 * 1024 * 1024;

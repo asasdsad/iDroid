@@ -37,7 +37,10 @@ signals picture reordering uses the normal 18 ms budget on the first
 sample too. Test one-picture previews, a stream with B frames, and
 switching between two players before closing the first. A running iOS
 decoder advertising at least two instances can admit a second player
-of the same codec. A third connection is declined.
+of the same codec. If one player has already delivered a picture and
+waited at least one second for more input, a third can join when both
+components advertise at least three instances. Test this with one player
+paused, a second playing and a third opening, then resume the first.
 
 ## macOS video playback
 
@@ -240,9 +243,9 @@ survive losing its Android codec.
   Missing symbols, an absent listener or a busy slot at creation leave the
   original factory in charge. A configuration or decoding failure after that
   point is returned to VideoToolbox. There is no seamless mid-stream fallback.
-* The listener accepts up to two same-UID clients. On iOS the second
-  connection requires a running component advertising multiple instances
-  and receives only that component's codec bit.
+* The listener accepts same-UID clients only. macOS allows two. On iOS
+  overlapping clients receive only the running codec's bit and are
+  subject to the instance and idle checks above.
   It sends one byte, `0x80` plus capability bits 0–4 and 6 for AVC, HEVC, Aerial,
   VP9, AV1 and the surface protocol respectively. The kernel checks the
   requested capabilities before returning a descriptor. The legacy reply

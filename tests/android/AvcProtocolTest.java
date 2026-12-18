@@ -361,18 +361,42 @@ public final class AvcProtocolTest {
         submit(hstream, 1, hevcSample);
     }
 
+    private static void overlap() {
+        AvcProtocol.Player first = new AvcProtocol.Player(AvcProtocol.HEVC, 4);
+        AvcProtocol.Player next = new AvcProtocol.Player(AvcProtocol.HEVC, 3);
+        AvcProtocol.Player avc = new AvcProtocol.Player(AvcProtocol.AVC, 3);
+        java.util.List<AvcProtocol.Player> pair = Arrays.asList(first, next);
+        if (AvcProtocol.offer(0x83, false, Arrays.asList(), 2000) != 0x83
+                || AvcProtocol.offer(0x83, false, Arrays.asList(avc), 2000) != 0x81
+                || AvcProtocol.offer(0x83, false, Arrays.asList(first), 2000) != 0x82
+                || AvcProtocol.offer(0x81, false, Arrays.asList(first), 2000) != 0
+                || AvcProtocol.offer(0x83, false, Arrays.asList(new AvcProtocol.Player(1, 1)), 2000) != 0
+                || AvcProtocol.offer(0x83, false, pair, 2000) != 0)
+            throw new AssertionError("component admission");
+        first.waitingSince = 1000;
+        if (AvcProtocol.offer(0x83, false, pair, 1999) != 0
+                || AvcProtocol.offer(0x83, false, pair, 2000) != 0x82
+                || AvcProtocol.offer(0x83, false, Arrays.asList(next, first), 2000) != 0x82
+                || AvcProtocol.offer(0x83, false, Arrays.asList(first, avc), 2000) != 0
+                || AvcProtocol.offer(0x83, false, Arrays.asList(first, null), 2000) != 0
+                || AvcProtocol.offer(0x83, false, Arrays.asList(first, new AvcProtocol.Player(2, 2)), 2000) != 0
+                || AvcProtocol.offer(0x83, false, Arrays.asList(first, next, next), 2000) != 0)
+            throw new AssertionError("paused player handoff");
+        if (AvcProtocol.offer(0xc7, true, pair, 2000) != 0
+                || AvcProtocol.offer(0xc7, true, Arrays.asList(first), 2000) != 0xc7)
+            throw new AssertionError("macOS session limits");
+        first.waitingSince = 0;
+        if (AvcProtocol.offer(0x83, false, pair, 3000) != 0)
+            throw new AssertionError("resumed player");
+    }
+
     public static void main(String[] args) throws IOException {
         // AVC is independent. Main alone cannot guarantee Main 10 before the SPS arrives.
         int[] masks = {0x80, 0x81, 0x80, 0x81, 0x80, 0x81, 0x82, 0x83};
         for (int i = 0; i < masks.length; i++)
             if (AvcProtocol.admission((i & 1) != 0, (i & 2) != 0, (i & 4) != 0) != masks[i])
                 throw new AssertionError("decoder admission " + i);
-        if (AvcProtocol.overlapOffer(AvcProtocol.AVC, 1) != 0
-                || AvcProtocol.overlapOffer(AvcProtocol.HEVC, 0) != 0
-                || AvcProtocol.overlapOffer(AvcProtocol.AVC, 2) != 0x81
-                || AvcProtocol.overlapOffer(AvcProtocol.HEVC, 4) != 0x82
-                || AvcProtocol.overlapOffer(AvcProtocol.AVC | AvcProtocol.HEVC, 4) != 0)
-            throw new AssertionError("overlapping player admission");
+        overlap();
         videoRange();
         hevc();
         hevcReplies();
