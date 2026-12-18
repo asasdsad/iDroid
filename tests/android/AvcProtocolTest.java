@@ -97,7 +97,7 @@ public final class AvcProtocolTest {
         if (!stream.hevc || stream.tenBit || !stream.csd0.equals(ByteBuffer.wrap(config)))
             throw new AssertionError("HEVC Main configuration");
         submit(stream, 1, idr);
-        if (stream.outputWaitMs(false) != 18 || stream.outputWaitMs(true) != 1000)
+        if (stream.outputWaitMs(false) != 18 || stream.outputWaitMs(true) != 250)
             throw new AssertionError("reordered HEVC first request");
         stream.checkReply(false, false);
         if (stream.readSample() != 0 || stream.takeTag(1000) != 1) throw new AssertionError("HEVC EOS");

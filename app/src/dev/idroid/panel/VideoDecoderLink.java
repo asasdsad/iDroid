@@ -325,22 +325,26 @@ final class VideoDecoderLink implements Closeable {
     }
 
     static boolean startDecoder(MediaCodec codec, MediaFormat format, boolean aerial) {
+        return startDecoder(codec, format, aerial, false);
+    }
+
+    private static boolean startDecoder(MediaCodec codec, MediaFormat format, boolean aerial, boolean iosHevc) {
         try {
-            return startWithFormat(codec, format, aerial);
+            return startWithFormat(codec, format, aerial, iosHevc);
         } catch (IllegalArgumentException | IllegalStateException e) {
             if (!isSemiPlanar(format) || reclaimed(e)) throw e;
             Log.w(TAG, "Retrying decoder with flexible YUV output", e);
             codec.reset();
             format.setInteger(MediaFormat.KEY_COLOR_FORMAT, CodecCapabilities.COLOR_FormatYUV420Flexible);
-            return startWithFormat(codec, format, aerial);
+            return startWithFormat(codec, format, aerial, iosHevc);
         }
     }
 
     // The guest knows the presentation times. A player can wait for each
     // picture before it submits the next sample, even with B frames.
-    private static boolean startWithFormat(MediaCodec codec, MediaFormat format, boolean aerial) {
+    private static boolean startWithFormat(MediaCodec codec, MediaFormat format, boolean aerial, boolean iosHevc) {
         if (Build.VERSION.SDK_INT >= 31
-                && (aerial || MediaFormat.MIMETYPE_VIDEO_AVC.equals(format.getString(MediaFormat.KEY_MIME)))) {
+                && (aerial || iosHevc || MediaFormat.MIMETYPE_VIDEO_AVC.equals(format.getString(MediaFormat.KEY_MIME)))) {
             String param = null;
             int value = 0;
             try {
@@ -366,7 +370,7 @@ final class VideoDecoderLink implements Closeable {
                 } catch (IllegalArgumentException | IllegalStateException e) {
                     if (isSemiPlanar(format) || reclaimed(e)) throw e;
                     if (aerial) return false;
-                    Log.w(TAG, "AVC decode order unavailable, retrying the default configuration", e);
+                    Log.w(TAG, "Decode order unavailable, retrying the default configuration", e);
                     codec.reset();
                 }
             }
@@ -418,7 +422,11 @@ final class VideoDecoderLink implements Closeable {
             if (closed) return;
             codec = stream.aerial ? aerial.codec : decoder(format, mime, stream.tenBit);
             try {
-                decodeOrder = stream.aerial || startDecoder(codec, format);
+                // Some iOS players wait for the first picture before submitting
+                // a second packet. Let the guest match pictures to presentation
+                // times, as for AVC. Keep Main 10 and the Mac pipeline untouched.
+                boolean iosHevc = !mac && stream.hevc && !p010;
+                decodeOrder = stream.aerial || startDecoder(codec, format, false, iosHevc);
                 if (!mac) allowOverlap(socket, codec, mime, type);
                 semiPlanar = stream.aerial ? aerial.semiPlanar : !p010 && isSemiPlanar(format);
                 if (!p010) packer = new CameraYuv(stream.width, stream.height, 0);
@@ -507,6 +515,9 @@ final class VideoDecoderLink implements Closeable {
                 if (!receive(out, waitUs) && !eos && !(decodeOrder && waiting)) break;
             }
             if (closed) throw new IOException("Video link closed");
+            // A component may accept the HEVC order key but still buffer
+            // pictures. Preserve pending tags and allow the next input.
+            if (decodeOrder && stream.hevc && !eos && stream.awaitingLatest()) decodeOrder = false;
             stream.checkReply(outputEos, decodeOrder);
         }
 

@@ -397,8 +397,8 @@ final class AvcProtocol {
     // can return the first one. Use the ordinary sample budget in that case.
     // Its tag stays pending until a later request or the explicit drain.
     long outputWaitMs(boolean decodeOrder) {
-        if (decodeOrder) return 1000;
-        return submitted == 1 && !reorderedHevc ? 250 : 18;
+        if (decodeOrder && !hevc) return 1000;
+        return submitted == 1 && (decodeOrder || !reorderedHevc) ? 250 : 18;
     }
 
     // 旧帧迟到时仍要等当前请求的帧，播放器可能在回调前不再送包。

@@ -29,6 +29,16 @@ decode order only if the AVC component advertises the corresponding
 parameter. The guest retains the presentation clock. Components without
 that parameter can still buffer pictures until another sample arrives.
 
+For iOS eight-bit HEVC, the same request lets a player get a picture
+before it sends another access unit. If the decoder still buffers output,
+the bridge allows more input and retains the pending tags for later
+replies or the drain. Without a decode-order parameter, an SPS that
+signals picture reordering uses the normal 18 ms budget on the first
+sample too. Test one-picture previews, a stream with B frames, and
+switching between two players before closing the first. A running iOS
+decoder advertising at least two instances can admit a second player
+of the same codec. A third connection is declined.
+
 ## macOS video playback
 
 On the macOS 26B131 cache the app also accepts `--avc-decoder`,
@@ -230,7 +240,9 @@ survive losing its Android codec.
   Missing symbols, an absent listener or a busy slot at creation leave the
   original factory in charge. A configuration or decoding failure after that
   point is returned to VideoToolbox. There is no seamless mid-stream fallback.
-* The listener accepts one same-UID client on iOS and up to two on macOS.
+* The listener accepts up to two same-UID clients. On iOS the second
+  connection requires a running component advertising multiple instances
+  and receives only that component's codec bit.
   It sends one byte, `0x80` plus capability bits 0–4 and 6 for AVC, HEVC, Aerial,
   VP9, AV1 and the surface protocol respectively. The kernel checks the
   requested capabilities before returning a descriptor. The legacy reply
@@ -239,7 +251,7 @@ survive losing its Android codec.
   asks the listener to check the open movie and reserve a decoder. A
   one-byte reply of 1 permits IHV2. Any other result leaves the guest
   factory in charge. Ordinary clients send their header immediately,
-  without scanning open files or starting a second decoder.
+  without scanning open files.
   Subsequent wire integers are big-endian 32-bit words.
   The header gives magic, width, height and length-prefixed parameter sets.
   IAV1 carries SPS/PPS for AVC. IHV1 carries VPS/SPS/PPS for HEVC. Optional
