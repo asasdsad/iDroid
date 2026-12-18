@@ -20,7 +20,7 @@ final class AvcProtocol {
 
     static final class Player {
         final int type, instances;
-        // Set only while polling for another sample after producing a picture.
+        // Set only during the wait for input, including the first sample.
         volatile long waitingSince;
 
         Player(int type, int instances) {
@@ -29,7 +29,7 @@ final class AvcProtocol {
         }
     }
 
-    // A paused player can retain its references for minutes. Leave room for
+    // A preloaded or paused player can retain its decoder for minutes. Leave room for
     // a handoff between two other players after a full second without input.
     // If it resumes, all three still count against the component's limit.
     static int offer(int available, boolean mac, Collection<Player> players, long nowMs) {

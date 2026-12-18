@@ -442,7 +442,8 @@ final class VideoDecoderLink implements Closeable {
                 }
                 while (!closed) {
                     // 暂停时只延长两次请求间的等待，读半包或写回受阻仍按 5 秒超时。
-                    if (player != null && delivered > 0) player.waitingSince = SystemClock.elapsedRealtime();
+                    // Preloading can stop here before the first access unit.
+                    if (player != null) player.waitingSince = SystemClock.elapsedRealtime();
                     try {
                         if (Os.poll(poll, PAUSE_MS) == 0 || closed) return;
                     } finally {

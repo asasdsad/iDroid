@@ -388,6 +388,18 @@ public final class AvcProtocolTest {
         first.waitingSince = 0;
         if (AvcProtocol.offer(0x83, false, pair, 3000) != 0)
             throw new AssertionError("resumed player");
+
+        // A preloaded player can finish configuration but receive no
+        // samples across several player changes. A new connection must
+        // still reserve its slot before it has parsed the stream header.
+        AvcProtocol.Player preload = new AvcProtocol.Player(AvcProtocol.HEVC, 3);
+        preload.waitingSince = 100;
+        for (long now : new long[]{14000, 24000, 27000}) {
+            next.waitingSince = now - 22;
+            if (AvcProtocol.offer(0x83, false, Arrays.asList(preload, next), now) != 0x82
+                    || AvcProtocol.offer(0x83, false, Arrays.asList(preload, next, null), now) != 0)
+                throw new AssertionError("preload during player switch");
+        }
     }
 
     public static void main(String[] args) throws IOException {

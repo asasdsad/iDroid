@@ -37,10 +37,11 @@ signals picture reordering uses the normal 18 ms budget on the first
 sample too. Test one-picture previews, a stream with B frames, and
 switching between two players before closing the first. A running iOS
 decoder advertising at least two instances can admit a second player
-of the same codec. If one player has already delivered a picture and
-waited at least one second for more input, a third can join when both
-components advertise at least three instances. Test this with one player
-paused, a second playing and a third opening, then resume the first.
+of the same codec. If one configured player has waited at least one
+second for input, a third can join when both components advertise at
+least three instances. Test with the first player paused, a second
+playing and a third opening, then resume the first. Repeat with the
+first player configured but waiting for its very first sample.
 
 ## macOS video playback
 
