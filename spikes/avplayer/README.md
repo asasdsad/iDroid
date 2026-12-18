@@ -277,8 +277,10 @@ survive losing its Android codec.
   kernel either reclaims the byte or waits for the writer's read end to
   close before returning the locked buffer to the guest.
   Mode 2 discards a decoded reference that needs no output buffer.
-* Fixed, even dimensions, 4:2:0, one set of parameters and four-byte NAL
-  lengths for AVC/HEVC. Eight-bit output uses the guest's 420v pool,
+* Fixed, even dimensions, 4:2:0 and one set of parameters for AVC/HEVC.
+  Identical repeats are accepted. iOS accepts one-, two- and four-byte
+  NAL lengths, macOS requires four. The 4 MiB access unit limit also
+  applies after conversion to Annex B. Eight-bit output uses the guest's 420v pool,
   ten-bit output uses x420. The link supports an initial preview drain
   and a fresh IDR, HEVC CRA or VP9/AV1 sync sample after a seek. When restarting on a CRA, the
   decoder skips RASL pictures that may need earlier references. During
