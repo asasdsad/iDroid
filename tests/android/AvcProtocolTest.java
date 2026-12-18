@@ -97,8 +97,24 @@ public final class AvcProtocolTest {
         if (!stream.hevc || stream.tenBit || !stream.csd0.equals(ByteBuffer.wrap(config)))
             throw new AssertionError("HEVC Main configuration");
         submit(stream, 1, idr);
+        if (stream.outputWaitMs(false) != 18 || stream.outputWaitMs(true) != 1000)
+            throw new AssertionError("reordered HEVC first request");
+        stream.checkReply(false, false);
         if (stream.readSample() != 0 || stream.takeTag(1000) != 1) throw new AssertionError("HEVC EOS");
         stream.checkReply(true, false);
+        // Set sps_max_num_reorder_pics to zero, then truncate before the
+        // ordering fields. Neither case can assume a delayed first picture.
+        for (String prefix : new String[]{SPS8.substring(0, 50) + "9780", SPS8.substring(0, 50)}) {
+            ByteBuffer request = hevc(prefix);
+            sample(request, 1, idr);
+            sample(request, 2, idr);
+            AvcProtocol ordered = open(request);
+            submit(ordered, 1, idr);
+            if (ordered.outputWaitMs(false) != 250) throw new AssertionError("first picture budget");
+            ordered.takeTag(1000);
+            submit(ordered, 2, idr);
+            if (ordered.outputWaitMs(false) != 18) throw new AssertionError("subsequent picture budget");
+        }
         reject("wrong VPS", IOException.class, () -> open(hevc(SPS8).put(16, (byte) 0x42)));
         reject("bad HEVC temporal ID", IOException.class, () -> open(hevc(SPS8).put(17, (byte) 0)));
         reject("short SPS", IOException.class, () -> open(hevc("420101")));
@@ -375,6 +391,8 @@ public final class AvcProtocolTest {
                 !stream.pps.equals(ByteBuffer.wrap(new byte[]{0, 0, 0, 1, 0x68, 1})))
             throw new AssertionError("AVC configuration");
         submit(stream, 1, IDR);
+        if (stream.outputWaitMs(false) != 250 || stream.outputWaitMs(true) != 1000)
+            throw new AssertionError("AVC first picture budget");
         stream.checkReply(false, false); // presentation order may wait for more input
         reject("decode order timeout", IOException.class, () -> stream.checkReply(false, true));
         submit(stream, 2, SLICE);

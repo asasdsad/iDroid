@@ -29,6 +29,7 @@ final class AvcProtocol {
     private static final byte[] VIDEO_UV = videoLevels(240);
     final int width, height, panelWidth, panelHeight;
     final boolean hevc, tenBit, aerial, surfaces, vp9, av1;
+    private final boolean reorderedHevc;
     final ByteBuffer sps, pps, csd0;
     private final DataInputStream in;
     private final HashSet<Long> pending = new HashSet<>();
@@ -118,6 +119,7 @@ final class AvcProtocol {
             throw new IOException("Bad dimensions");
         panelWidth = aerial ? in.readInt() : 0;
         panelHeight = aerial ? in.readInt() : 0;
+        boolean reordered = false;
         if (vp9 || av1) {
             int n = in.readInt();
             if (n < 0 || n > 65535) throw new IOException("Bad configuration length");
@@ -132,7 +134,9 @@ final class AvcProtocol {
             ByteBuffer vps = parameter(32);
             sps = parameter(33);
             pps = parameter(34);
-            tenBit = new HevcSps(sps.array()).tenBit(width, height);
+            HevcSps header = new HevcSps(sps.array());
+            tenBit = header.tenBit(width, height);
+            reordered = header.reordered;
             csd0 = ByteBuffer.allocate(vps.remaining() + sps.remaining() + pps.remaining());
             csd0.put(vps).put(sps.duplicate()).put(pps.duplicate());
             csd0.flip();
@@ -142,6 +146,7 @@ final class AvcProtocol {
             csd0 = sps;
             tenBit = false;
         }
+        reorderedHevc = reordered;
     }
 
     // WebM VP Codec ISO Media File Format Binding §2 and AV1 ISOBMFF §2.3.
@@ -180,6 +185,7 @@ final class AvcProtocol {
     private static final class HevcSps {
         private final byte[] rbsp;
         private int pos, bits;
+        private boolean reordered;
 
         HevcSps(byte[] nal) throws IOException {
             rbsp = new byte[nal.length];
@@ -227,7 +233,27 @@ final class AvcProtocol {
             int depth = ue();
             if (w != width || h != height || depth != ue() || (depth != 0 && depth != 2))
                 throw new IOException("Unsupported HEVC geometry or bit depth");
+            // Sub-layer ordering follows the bit depths. This is only a
+            // scheduling hint. Keep the longer wait if it is unavailable.
+            try {
+                reordered = readOrdering(layers);
+            } catch (IOException ignored) {
+                // The decoder still validates the complete SPS.
+            }
             return depth == 2;
+        }
+
+        private boolean readOrdering(int layers) throws IOException {
+            if (ue() > 12) return false; // log2_max_pic_order_cnt_lsb_minus4
+            int first = read(1) == 0 ? layers : 0;
+            int reorder = 0;
+            for (int i = first; i <= layers; i++) {
+                int buffer = ue();
+                reorder = ue(); // sps_max_num_reorder_pics
+                if (buffer > 15 || reorder > buffer) return false;
+                ue(); // sps_max_latency_increase_plus1
+            }
+            return reorder > 0;
         }
     }
 
@@ -366,6 +392,14 @@ final class AvcProtocol {
     }
 
     long submitted() { return submitted; }
+
+    // An HEVC decoder reordering pictures may need more input before it
+    // can return the first one. Use the ordinary sample budget in that case.
+    // Its tag stays pending until a later request or the explicit drain.
+    long outputWaitMs(boolean decodeOrder) {
+        if (decodeOrder) return 1000;
+        return submitted == 1 && !reorderedHevc ? 250 : 18;
+    }
 
     // 旧帧迟到时仍要等当前请求的帧，播放器可能在回调前不再送包。
     boolean awaitingLatest() { return pending.contains(submitted * 1000); }
