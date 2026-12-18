@@ -30,7 +30,7 @@ import java.io.File;
 import java.io.FileDescriptor;
 import java.io.IOException;
 import java.nio.ByteBuffer;
-import java.util.HashSet;
+import java.util.HashMap;
 
 /** Hardware video sessions on an app-private socket. */
 final class VideoDecoderLink implements Closeable {
@@ -41,7 +41,9 @@ final class VideoDecoderLink implements Closeable {
     private final boolean mac;
     private final int available;
     private LocalSocket bound;
-    private final HashSet<LocalSocket> current = new HashSet<>(); // guarded by this
+    // While a codec is starting it cannot admit a second iOS player.
+    // Once started, its value is the mask it can offer another connection.
+    private final HashMap<LocalSocket, Integer> current = new HashMap<>(); // guarded by this
     private volatile boolean closed;
 
     VideoDecoderLink(File path, boolean mac) {
@@ -139,7 +141,7 @@ final class VideoDecoderLink implements Closeable {
     @Override public synchronized void close() {
         if (closed) return;
         closed = true;
-        for (LocalSocket peer : current) shutdown(peer);
+        for (LocalSocket peer : current.keySet()) shutdown(peer);
         if (bound != null) {
             shutdown(bound); // wake accept(); the listener thread owns the descriptors
             path.delete();
@@ -151,15 +153,16 @@ final class VideoDecoderLink implements Closeable {
             while (!closed) {
                 LocalSocket peer = listener.accept();
                 synchronized (this) {
-                    // The macOS wallpaper player prepares the next loop while
-                    // the current one is still playing. Never queue a new
-                    // request behind a paused player.
-                    if (closed || current.size() >= (mac ? 2 : 1)) {
+                    // The macOS wallpaper player can prepare its next loop.
+                    // An iOS player may also open a new stream before closing
+                    // the previous one. Never block behind a paused player.
+                    int offer = !mac && current.size() == 1 ? current.values().iterator().next() : available;
+                    if (closed || current.size() >= 2 || offer == 0) {
                         peer.close();
                         continue;
                     }
-                    current.add(peer);
-                    new Thread(() -> servePeer(peer), "video-decoder").start();
+                    current.put(peer, 0);
+                    new Thread(() -> servePeer(peer, offer), "video-decoder").start();
                 }
             }
         } catch (IOException e) {
@@ -175,7 +178,19 @@ final class VideoDecoderLink implements Closeable {
         current.remove(peer);
     }
 
-    private void servePeer(LocalSocket socket) {
+    private void allowOverlap(LocalSocket socket, MediaCodec codec, String mime, int type) {
+        int count;
+        try {
+            count = codec.getCodecInfo().getCapabilitiesForType(mime).getMaxSupportedInstances();
+        } catch (RuntimeException ignored) {
+            return; // Keep one player if the component cannot report a limit.
+        }
+        synchronized (this) {
+            current.put(socket, AvcProtocol.overlapOffer(type, count));
+        }
+    }
+
+    private void servePeer(LocalSocket socket, int offer) {
         try {
             if (socket.getPeerCredentials().getUid() != android.os.Process.myUid()) return;
             socket.setSoTimeout(5000); // LocalSocket sets both SO_RCVTIMEO and SO_SNDTIMEO
@@ -185,18 +200,18 @@ final class VideoDecoderLink implements Closeable {
             } catch (IOException ignored) {}
             // connect() alone cannot distinguish a busy listener. Only an admitted
             // client should take over from the guest's existing decoder factory.
-            socket.getOutputStream().write(available);
-            if ((available & ~AvcProtocol.SURFACES) == 0x80) return;
+            socket.getOutputStream().write(offer);
+            if ((offer & ~AvcProtocol.SURFACES) == 0x80) return;
             DataInputStream in = new DataInputStream(socket.getInputStream());
             int magic = in.readInt();
             if (magic != AvcProtocol.AERIAL_REQUEST) {
-                new Session().run(socket, in, magic, null);
+                new Session().run(socket, in, magic, null, offer);
                 return;
             }
-            if ((available & AvcProtocol.AERIAL) == 0) throw new IOException("Aerial unavailable");
+            if ((offer & AvcProtocol.AERIAL) == 0) throw new IOException("Aerial unavailable");
             try (AerialDecoder aerial = AerialDecoder.open(path.getParentFile(), socket.getPeerCredentials().getPid())) {
                 socket.getOutputStream().write(aerial != null ? 1 : 0);
-                if (aerial != null) new Session().run(socket, in, in.readInt(), aerial);
+                if (aerial != null) new Session().run(socket, in, in.readInt(), aerial, offer);
             }
         } catch (EOFException ignored) {
             // The guest can abandon a session without draining it, e.g. on a seek.
@@ -373,13 +388,13 @@ final class VideoDecoderLink implements Closeable {
         private long delivered;
         private boolean outputEos, fullRange, semiPlanar, p010;
 
-        void run(LocalSocket socket, DataInputStream in, int magic, AerialDecoder aerial)
+        void run(LocalSocket socket, DataInputStream in, int magic, AerialDecoder aerial, int offer)
                 throws IOException, ErrnoException {
             stream = new AvcProtocol(in, magic, aerial != null);
             if (stream.surfaces && !mac) throw new IOException("Unexpected surface request");
-            if ((stream.vp9 && (available & AvcProtocol.VP9) == 0)
-                    || (stream.av1 && (available & AvcProtocol.AV1) == 0))
-                throw new IOException("Unsupported video codec");
+            int type = stream.vp9 ? AvcProtocol.VP9 : stream.av1 ? AvcProtocol.AV1
+                    : stream.hevc ? AvcProtocol.HEVC : AvcProtocol.AVC;
+            if ((offer & type) == 0) throw new IOException("Unsupported video codec");
             frames = new VideoFrames(socket, in, stream);
             p010 = stream.tenBit && !stream.aerial;
             DataOutputStream out = new DataOutputStream(socket.getOutputStream());
@@ -404,6 +419,7 @@ final class VideoDecoderLink implements Closeable {
             codec = stream.aerial ? aerial.codec : decoder(format, mime, stream.tenBit);
             try {
                 decodeOrder = stream.aerial || startDecoder(codec, format);
+                if (!mac) allowOverlap(socket, codec, mime, type);
                 semiPlanar = stream.aerial ? aerial.semiPlanar : !p010 && isSemiPlanar(format);
                 if (!p010) packer = new CameraYuv(stream.width, stream.height, 0);
                 int layers = stream.aerial ? aerial.configure(stream) : 0;

@@ -351,6 +351,12 @@ public final class AvcProtocolTest {
         for (int i = 0; i < masks.length; i++)
             if (AvcProtocol.admission((i & 1) != 0, (i & 2) != 0, (i & 4) != 0) != masks[i])
                 throw new AssertionError("decoder admission " + i);
+        if (AvcProtocol.overlapOffer(AvcProtocol.AVC, 1) != 0
+                || AvcProtocol.overlapOffer(AvcProtocol.HEVC, 0) != 0
+                || AvcProtocol.overlapOffer(AvcProtocol.AVC, 2) != 0x81
+                || AvcProtocol.overlapOffer(AvcProtocol.HEVC, 4) != 0x82
+                || AvcProtocol.overlapOffer(AvcProtocol.AVC | AvcProtocol.HEVC, 4) != 0)
+            throw new AssertionError("overlapping player admission");
         videoRange();
         hevc();
         hevcReplies();

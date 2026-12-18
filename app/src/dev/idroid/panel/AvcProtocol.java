@@ -17,6 +17,12 @@ final class AvcProtocol {
         return 0x80 | (avc ? AVC : 0) | (hevcMain && hevcMain10P010 ? HEVC : 0);
     }
 
+    // Only the running component's codec has a known concurrency limit.
+    static int overlapOffer(int type, int instances) {
+        if (instances < 2 || (type != AVC && type != HEVC)) return 0;
+        return 0x80 | type;
+    }
+
     static final int MAX_SAMPLE = 4 * 1024 * 1024;
     private static final int MAX_PENDING = 64;
     private static final byte[] VIDEO_Y = videoLevels(235);
